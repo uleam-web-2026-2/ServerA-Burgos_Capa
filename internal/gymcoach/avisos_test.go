@@ -24,7 +24,19 @@ const origenPermitidoPrueba = "http://localhost:5173"
 
 func emitirTokenPrueba(t *testing.T, id uint, nombre, rol string) string {
 	t.Helper()
-	token, err := tokensDePrueba.Emitir(sesion.Usuario{ID: id, Nombre: nombre, Rol: rol})
+	perfilID := id
+	return emitirTokenPerfilPrueba(t, id, nombre, rol, perfilID)
+}
+
+func emitirTokenPerfilPrueba(t *testing.T, id uint, nombre, rol string, perfilID uint) string {
+	t.Helper()
+	usuario := sesion.Usuario{ID: id, Nombre: nombre, Rol: rol}
+	if rol == sesion.RolCliente {
+		usuario.ClienteID = &perfilID
+	} else if rol == sesion.RolEntrenador {
+		usuario.EntrenadorID = &perfilID
+	}
+	token, err := tokensDePrueba.Emitir(usuario)
 	if err != nil {
 		t.Fatalf("no se pudo emitir el token de prueba: %v", err)
 	}
@@ -39,7 +51,7 @@ func servidorWebSocketPrueba(t *testing.T, timeout time.Duration) (*Avisos, *htt
 		if timeout > 0 {
 			httpRutas.Use(middleware.Timeout(timeout))
 		}
-		(&Manejador{DB: nil}).Rutas(httpRutas, tokensDePrueba)
+		(&Manejador{}).Rutas(httpRutas, tokensDePrueba)
 	})
 	r.Get("/ws", avisos.Conectar)
 
@@ -168,7 +180,7 @@ func TestWebSocketAvisoLlegaSoloAlDuenio(t *testing.T) {
 	connDaniela := conectarWSPrueba(t, srv.URL, tokenDaniela, origenPermitidoPrueba)
 	connLuisMera := conectarWSPrueba(t, srv.URL, tokenLuisMera, origenPermitidoPrueba)
 
-	avisos.Enviar("Daniela Vera", aplicacion.Aviso{
+	avisos.Enviar(3, aplicacion.Aviso{
 		Tipo:   "estado_cambiado",
 		ID:     15,
 		Estado: "en_progreso",
@@ -193,7 +205,7 @@ func TestWebSocketVariasConexionesDesconexionYTimeout(t *testing.T) {
 	// Supera el middleware.Timeout para comprobar que CloseRead(context.Background()) mantiene el socket abierto.
 	time.Sleep(120 * time.Millisecond)
 
-	avisos.Enviar("Daniela Vera", aplicacion.Aviso{Tipo: "estado_cambiado", ID: 1, Estado: "en_progreso"})
+	avisos.Enviar(3, aplicacion.Aviso{Tipo: "estado_cambiado", ID: 1, Estado: "en_progreso"})
 	if got := esperarAvisoCanal(t, ch1, time.Second); got.ID != 1 {
 		t.Fatalf("conn1 recibió aviso inesperado: %+v", got)
 	}
@@ -204,7 +216,7 @@ func TestWebSocketVariasConexionesDesconexionYTimeout(t *testing.T) {
 	_ = conn1.Close(websocket.StatusNormalClosure, "cierre")
 	time.Sleep(40 * time.Millisecond)
 
-	avisos.Enviar("Daniela Vera", aplicacion.Aviso{Tipo: "estado_cambiado", ID: 2, Estado: "completada"})
+	avisos.Enviar(3, aplicacion.Aviso{Tipo: "estado_cambiado", ID: 2, Estado: "completada"})
 	if got := esperarAvisoCanal(t, ch2, time.Second); got.ID != 2 {
 		t.Fatalf("conn2 tras desconexión de conn1 recibió aviso inesperado: %+v", got)
 	}
@@ -226,7 +238,7 @@ func TestWebSocketConcurrencia(t *testing.T) {
 		wg.Add(1)
 		go func(id uint) {
 			defer wg.Done()
-			avisos.Enviar("Daniela Vera", aplicacion.Aviso{Tipo: "estado_cambiado", ID: id, Estado: "en_progreso"})
+			avisos.Enviar(3, aplicacion.Aviso{Tipo: "estado_cambiado", ID: id, Estado: "en_progreso"})
 		}(uint(i))
 	}
 	wg.Wait()
@@ -246,14 +258,14 @@ type repoRetoPrueba struct {
 	rutina dominio.Rutina
 }
 
-func (*repoRetoPrueba) ListarRutinas(context.Context, string) ([]dominio.Rutina, error) {
+func (*repoRetoPrueba) ListarRutinas(context.Context, string, uint) ([]dominio.Rutina, error) {
 	return nil, nil
 }
 
 func (r *repoRetoPrueba) CrearRutina(_ context.Context, rutina *dominio.Rutina) error {
 	rutina.ID = 91
 	r.rutina = *rutina
-	r.rutina.Cliente = dominio.Cliente{Nombre: "Daniela Vera"}
+	r.rutina.Cliente = dominio.Cliente{ID: 3, Nombre: "Daniela Vera"}
 	return nil
 }
 
@@ -281,23 +293,26 @@ func (r *repoRetoPrueba) ActualizarEstado(_ context.Context, _ uint, actual, nue
 	return 1, nil
 }
 
-func TestRetoAvisaAEntrenadoresAlCrearSinAvisarAClienteNiCreador(t *testing.T) {
+func TestRetoAvisaSoloAlEntrenadorResponsableSinAvisarAlClienteNiCreador(t *testing.T) {
 	avisos, srv := servidorWebSocketPrueba(t, 0)
 	servicio := aplicacion.NuevoServicioRutinas(&repoRetoPrueba{})
 	servicio.AvisarCon(avisos)
 	servicio.AvisarCreacionCon(avisos)
 
 	tokenEntrenador1 := emitirTokenPrueba(t, 2, "luis", sesion.RolEntrenador)
+	tokenOtraCuentaEntrenador1 := emitirTokenPerfilPrueba(t, 7, "luis-secundario", sesion.RolEntrenador, 2)
 	tokenEntrenador2 := emitirTokenPrueba(t, 5, "carla", sesion.RolEntrenador)
 	tokenEntrenador3 := emitirTokenPrueba(t, 6, "marco", sesion.RolEntrenador)
 	tokenCliente := emitirTokenPrueba(t, 3, "Daniela Vera", sesion.RolCliente)
 
 	connLuis := conectarWSPrueba(t, srv.URL, tokenEntrenador1, origenPermitidoPrueba)
+	connLuisSecundario := conectarWSPrueba(t, srv.URL, tokenOtraCuentaEntrenador1, origenPermitidoPrueba)
 	connCarla := conectarWSPrueba(t, srv.URL, tokenEntrenador2, origenPermitidoPrueba)
 	connMarco := conectarWSPrueba(t, srv.URL, tokenEntrenador3, origenPermitidoPrueba)
 	connDaniela := conectarWSPrueba(t, srv.URL, tokenCliente, origenPermitidoPrueba)
 
 	chLuis := leerAvisosAsync(connLuis)
+	chLuisSecundario := leerAvisosAsync(connLuisSecundario)
 	chCarla := leerAvisosAsync(connCarla)
 	chMarco := leerAvisosAsync(connMarco)
 	chDaniela := leerAvisosAsync(connDaniela)
@@ -306,20 +321,20 @@ func TestRetoAvisaAEntrenadoresAlCrearSinAvisarAClienteNiCreador(t *testing.T) {
 		Titulo:      "Fuerza nueva",
 		Descripcion: "Plan semanal",
 		DiasSemana:  3,
-		ClienteID:   1,
-	}, "luis")
+		ClienteID:   3,
+	}, "luis", 2)
 	if err != nil {
 		t.Fatalf("no se esperaba error al crear rutina: %v", err)
 	}
 
-	// Dos entrenadores distintos al creador reciben rutina_nueva; ni el creador ni el cliente la reciben.
-	for nombre, ch := range map[string]<-chan aplicacion.Aviso{"carla": chCarla, "marco": chMarco} {
-		aviso := esperarAvisoCanal(t, ch, time.Second)
-		if aviso.Tipo != "rutina_nueva" || aviso.ID != 91 || aviso.Estado != "pendiente" {
-			t.Fatalf("aviso inesperado para entrenador %s: %+v", nombre, aviso)
-		}
+	// La segunda cuenta del mismo entrenador recibe el aviso; otros entrenadores no.
+	aviso := esperarAvisoCanal(t, chLuisSecundario, time.Second)
+	if aviso.Tipo != "rutina_nueva" || aviso.ID != 91 || aviso.Estado != "pendiente" {
+		t.Fatalf("aviso inesperado para otra cuenta del entrenador: %+v", aviso)
 	}
 	confirmarSinAvisoCanal(t, chLuis, 250*time.Millisecond)
+	confirmarSinAvisoCanal(t, chCarla, 250*time.Millisecond)
+	confirmarSinAvisoCanal(t, chMarco, 250*time.Millisecond)
 	confirmarSinAvisoCanal(t, chDaniela, 250*time.Millisecond)
 
 	// El aviso del punto 1 sigue llegando solo al cliente dueño al cambiar estado.

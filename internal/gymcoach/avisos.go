@@ -3,6 +3,7 @@ package gymcoach
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"sync"
 	"time"
@@ -18,8 +19,8 @@ import (
 const bufferAvisos = 8
 
 type suscripcionAviso struct {
-	rol string
-	ch  chan aplicacion.Aviso
+	identidad sesion.Sesion
+	ch        chan aplicacion.Aviso
 }
 
 // Avisos mantiene las conexiones WebSocket activas por usuario y reparte
@@ -40,13 +41,13 @@ func NuevosAvisos(tokens *sesion.Tokens, origen string) *Avisos {
 	}
 }
 
-func (a *Avisos) suscribir(nombre, rol string) *suscripcionAviso {
+func (a *Avisos) suscribir(identidad sesion.Sesion) *suscripcionAviso {
 	sub := &suscripcionAviso{
-		rol: rol,
-		ch:  make(chan aplicacion.Aviso, bufferAvisos),
+		identidad: identidad,
+		ch:        make(chan aplicacion.Aviso, bufferAvisos),
 	}
 	a.mu.Lock()
-	a.canales[nombre] = append(a.canales[nombre], sub)
+	a.canales[identidad.Nombre] = append(a.canales[identidad.Nombre], sub)
 	a.mu.Unlock()
 	return sub
 }
@@ -81,18 +82,22 @@ func enviarSinBloquear(sub *suscripcionAviso, aviso aplicacion.Aviso) {
 }
 
 // Enviar entrega un aviso únicamente a las conexiones activas del usuario indicado.
-func (a *Avisos) Enviar(quien string, aviso aplicacion.Aviso) {
+func (a *Avisos) Enviar(clienteID uint, aviso aplicacion.Aviso) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
-	for _, sub := range a.canales[quien] {
-		enviarSinBloquear(sub, aviso)
+	for _, subs := range a.canales {
+		for _, sub := range subs {
+			if sub.identidad.ClienteID == clienteID {
+				enviarSinBloquear(sub, aviso)
+			}
+		}
 	}
 }
 
-// AvisarCreacion notifica a todas las conexiones activas del rol entrenador,
+// AvisarCreacion notifica a las conexiones del entrenador responsable,
 // excluyendo al usuario que originó la creación.
-func (a *Avisos) AvisarCreacion(excluir string, aviso aplicacion.Aviso) {
+func (a *Avisos) AvisarCreacion(entrenadorID uint, excluir string, aviso aplicacion.Aviso) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
@@ -101,7 +106,7 @@ func (a *Avisos) AvisarCreacion(excluir string, aviso aplicacion.Aviso) {
 			continue
 		}
 		for _, sub := range subs {
-			if sub.rol == sesion.RolEntrenador {
+			if sub.identidad.EntrenadorID == entrenadorID {
 				enviarSinBloquear(sub, aviso)
 			}
 		}
@@ -114,10 +119,12 @@ func (a *Avisos) Conectar(w http.ResponseWriter, r *http.Request) {
 	s, err := a.tokens.Leer(r.URL.Query().Get("token"))
 	if err != nil {
 		if errors.Is(err, sesion.ErrVencido) {
+			slog.Warn("ws_rechazado", "ruta", r.URL.Path, "resultado", "token_vencido")
 			respuesta.Error(w, http.StatusUnauthorized, "token_vencido",
 				"el token está vencido: inicie sesión otra vez")
 			return
 		}
+		slog.Warn("ws_rechazado", "ruta", r.URL.Path, "resultado", "sin_sesion")
 		respuesta.Error(w, http.StatusUnauthorized, "sin_sesion",
 			"falta el token o no es válido")
 		return
@@ -127,12 +134,15 @@ func (a *Avisos) Conectar(w http.ResponseWriter, r *http.Request) {
 		OriginPatterns: []string{a.origen},
 	})
 	if err != nil {
+		slog.Warn("ws_rechazado", "usuario", s.Nombre, "rol", s.Rol, "ruta", r.URL.Path, "resultado", "handshake_fallido")
 		return
 	}
 	defer conn.CloseNow()
 
-	sub := a.suscribir(s.Nombre, s.Rol)
+	sub := a.suscribir(s)
 	defer a.desuscribir(s.Nombre, sub)
+	slog.Info("ws_conectado", "usuario", s.Nombre, "rol", s.Rol, "resultado", "ok")
+	defer slog.Info("ws_desconectado", "usuario", s.Nombre, "rol", s.Rol, "resultado", "cerrado")
 
 	// Se usa context.Background() porque middleware.Timeout cancela r.Context().
 	ctx := conn.CloseRead(context.Background())

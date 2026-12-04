@@ -27,7 +27,7 @@ API SaaS para que entrenadores personales administren clientes y rutinas de gimn
 go run .
 ```
 
-El servidor escucha en `http://localhost:8080`, crea las tablas de entrenadores, clientes, rutinas y usuarios, y carga datos ficticios de ejemplo.
+El servidor escucha en `http://localhost:8080` y crea las tablas necesarias. Los datos y usuarios ficticios se cargan solo cuando `CARGAR_DATOS_DEMO=1`.
 
 ### Variables de entorno
 
@@ -39,6 +39,8 @@ La aplicación carga las variables de `.env` al iniciar. Configure:
 | `CLAVE_FIRMA` | Secreto para firmar los tokens de sesión. | Use un valor aleatorio propio; no publique el valor real. |
 | `PUERTO` | Puerto HTTP de la API. | `8080` si no se define. |
 | `TIEMPO_ESPERA_SEGUNDOS` | Tiempo máximo de espera de las peticiones. | `5` si no se define. |
+| `ORIGEN_FRONT` | Origen autorizado para CORS y WebSocket. | `http://localhost:5173` si no se define. |
+| `CARGAR_DATOS_DEMO` | Carga perfiles, rutinas y cuentas ficticias cuando vale `1`. | Desactivado si no se define. |
 
 PostgreSQL debe estar iniciado y accesible en el puerto indicado por
 `DATABASE_URL` antes de ejecutar `go run .`. Si la conexión falla, revise el
@@ -67,12 +69,26 @@ Todas las respuestas JSON correctas usan la envoltura `ok` y `datos`; los errore
 | `POST /clientes` | Solo entrenador. Crea un cliente asociado a un entrenador existente. |
 | `GET /rutinas` | Solo entrenador. Lista rutinas con su cliente; admite filtro `?estado=`. |
 | `POST /rutinas` | Solo entrenador. Crea una rutina en estado `pendiente`. |
-| `GET /rutinas/{id}` | Requiere sesión. Consulta una rutina y su cliente. |
+| `GET /rutinas/{id}` | Requiere sesión. Solo consulta una rutina propia o asignada al entrenador. |
 | `PUT /rutinas/{id}` | Solo entrenador. Actualiza datos de la rutina; no cambia el estado. |
 | `PATCH /rutinas/{id}` | Solo cliente. Cambia el estado siguiendo la máquina de estados; transición inválida responde 422. |
 | `DELETE /rutinas/{id}` | Solo entrenador. Elimina lógicamente una rutina. |
 
-La secuencia permitida es `pendiente → en_progreso → completada`. Para probar el login localmente, se crean los usuarios ficticios `ana` / `ana-2026` (cliente) y `luis` / `luis-2026` (entrenador). La autorización comprueba el rol, pero todavía no vincula cada usuario con sus propios registros; no publique la API ni la use con datos personales reales.
+### Entrenamiento detallado
+
+GymCoach también permite administrar ejercicios y rendimiento:
+
+| Método y ruta | Función |
+| --- | --- |
+| `GET /ejercicios` | Lista el catálogo por categoría o nivel. |
+| `POST /ejercicios` | Solo entrenador. Crea un ejercicio y su guía. |
+| `GET /rutinas/{id}/ejercicios` | Consulta los ejercicios prescritos a una rutina propia o asignada al entrenador. |
+| `POST /rutinas/{id}/ejercicios` | Solo entrenador. Asigna series, repeticiones, RPE y descanso. |
+| `POST /rutinas/{id}/resultados` | Solo cliente. Registra el trabajo realizado. |
+| `GET /clientes/{id}/progreso` | Solo entrenador. Consulta el historial de resultados. |
+| `GET /salud` | Público. Indica que la API está disponible. |
+
+La secuencia permitida es `pendiente → en_progreso → completada`. Cada token se vincula a un perfil y las consultas de clientes, rutinas y progreso se limitan al propietario correspondiente. Los usuarios `ana` / `ana-2026` (cliente) y `luis` / `luis-2026` (entrenador) son credenciales ficticias; habilite la carga solo para desarrollo mediante `CARGAR_DATOS_DEMO=1`. Antes de producción aún se requieren registro y recuperación de cuenta, despliegue HTTPS y credenciales reales seguras.
 
 Las respuestas de rutinas y clientes usan DTOs de la API, no serializan los
 modelos completos de GORM ni incluyen sus marcas de tiempo internas. La ruta

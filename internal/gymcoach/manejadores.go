@@ -4,12 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
-	"gorm.io/gorm"
 
 	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/gymcoach/aplicacion"
 	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/gymcoach/dominio"
@@ -18,17 +19,27 @@ import (
 )
 
 type Manejador struct {
-	DB              *gorm.DB
-	ServicioRutinas *aplicacion.ServicioRutinas
+	Tokens                *sesion.Tokens
+	ServicioClientes      *aplicacion.ServicioClientes
+	ServicioRutinas       *aplicacion.ServicioRutinas
+	ServicioEntrenamiento *aplicacion.ServicioEntrenamiento
+	ServicioRegistro      *aplicacion.ServicioRegistro
+	ServicioPagos         *aplicacion.ServicioPagos
+	ServicioReportes      *aplicacion.ServicioReportes
 }
+
+const maximoJSONBytes int64 = 1 << 20
 
 func (m *Manejador) Rutas(r chi.Router, tokens *sesion.Tokens) {
 	// Nivel 1 · Pública: cualquiera, sin token.
-	// (POST /login se registra en main.go. Aquí no hay rutas públicas.)
+	r.Post("/registro", m.registrarUsuario)
+	r.Post("/embudo/llegada", m.registrarLlegadaEmbudo)
 
 	// Nivel 2 · Con sesión: antes del manejador corre el guardia.
 	conSesion := r.With(tokens.Autenticar)
 	conSesion.Get("/rutinas/{id}", m.verRutina)
+	conSesion.Get("/ejercicios", m.listarEjercicios)
+	conSesion.Get("/rutinas/{id}/ejercicios", m.listarEjerciciosRutina)
 
 	// Nivel 3 · Solo entrenadores: después del guardia se revisa el rol.
 	soloEntrenador := conSesion.With(sesion.SoloRol(sesion.RolEntrenador))
@@ -38,14 +49,21 @@ func (m *Manejador) Rutas(r chi.Router, tokens *sesion.Tokens) {
 	soloEntrenador.Post("/rutinas", m.crearRutina)
 	soloEntrenador.Put("/rutinas/{id}", m.actualizarRutina)
 	soloEntrenador.Delete("/rutinas/{id}", m.borrarRutina)
+	soloEntrenador.Post("/ejercicios", m.crearEjercicio)
+	soloEntrenador.Post("/rutinas/{id}/ejercicios", m.asignarEjercicioRutina)
+	soloEntrenador.Get("/clientes/{id}/progreso", m.verProgresoCliente)
+	soloEntrenador.Post("/graphql", m.manejarGraphQL)
 
 	// Nivel 3 · Solo clientes: el cambio de estado es de quien sigue la rutina.
 	soloCliente := conSesion.With(sesion.SoloRol(sesion.RolCliente))
 	soloCliente.Patch("/rutinas/{id}", m.cambiarEstado)
+	soloCliente.Post("/rutinas/{id}/resultados", m.registrarResultado)
+	soloCliente.Post("/ordenes-pago", m.iniciarPago)
+	soloCliente.Get("/ordenes-pago", m.listarPagosCliente)
 }
 
-func decodificar(r *http.Request, destino any) error {
-	decoder := json.NewDecoder(r.Body)
+func decodificar(w http.ResponseWriter, r *http.Request, destino any) error {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maximoJSONBytes))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(destino); err != nil {
 		return err
@@ -57,6 +75,15 @@ func decodificar(r *http.Request, destino any) error {
 	return nil
 }
 
+func responderErrorJSON(w http.ResponseWriter, err error, mensaje string) {
+	var limite *http.MaxBytesError
+	if errors.As(err, &limite) {
+		respuesta.Error(w, http.StatusRequestEntityTooLarge, "cuerpo_demasiado_grande", "El cuerpo JSON no puede superar 1 MiB")
+		return
+	}
+	respuesta.Error(w, http.StatusBadRequest, "json_invalido", mensaje)
+}
+
 func idDeRuta(w http.ResponseWriter, r *http.Request) (uint, bool) {
 	n, err := strconv.ParseUint(chi.URLParam(r, "id"), 10, 64)
 	if err != nil || n == 0 {
@@ -66,10 +93,24 @@ func idDeRuta(w http.ResponseWriter, r *http.Request) (uint, bool) {
 	return uint(n), true
 }
 
+func rutinaVisiblePara(rutina aplicacion.RutinaSalida, identidad sesion.Sesion) bool {
+	if rutina.Cliente == nil {
+		return false
+	}
+	switch identidad.Rol {
+	case sesion.RolCliente:
+		return identidad.ClienteID != 0 && rutina.ClienteID == identidad.ClienteID
+	case sesion.RolEntrenador:
+		return identidad.EntrenadorID != 0 && rutina.Cliente.EntrenadorID == identidad.EntrenadorID
+	default:
+		return false
+	}
+}
+
 func (m *Manejador) crearCliente(w http.ResponseWriter, r *http.Request) {
 	var entrada aplicacion.ClienteEntrada
-	if err := decodificar(r, &entrada); err != nil {
-		respuesta.Error(w, http.StatusBadRequest, "json_invalido", "El cuerpo debe ser un único JSON válido con campos conocidos")
+	if err := decodificar(w, r, &entrada); err != nil {
+		responderErrorJSON(w, err, "El cuerpo debe ser un único JSON válido con campos conocidos")
 		return
 	}
 	entrada.Nombre = strings.TrimSpace(entrada.Nombre)
@@ -79,47 +120,61 @@ func (m *Manejador) crearCliente(w http.ResponseWriter, r *http.Request) {
 		respuesta.Error(w, http.StatusUnprocessableEntity, "datos_requeridos", "Nombre, correo, objetivo y entrenador_id son obligatorios")
 		return
 	}
-	var entrenador Entrenador
-	if err := m.DB.First(&entrenador, entrada.EntrenadorID).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			respuesta.Error(w, http.StatusUnprocessableEntity, "entrenador_invalido", "El entrenador indicado no existe")
-			return
-		}
+	identidad, ok := sesion.De(r)
+	if !ok || identidad.EntrenadorID == 0 || entrada.EntrenadorID != identidad.EntrenadorID {
+		respuesta.Error(w, http.StatusForbidden, "entrenador_no_autorizado", "Solo puede agregar clientes a su propio perfil")
+		return
+	}
+	if m.ServicioClientes == nil {
+		respuesta.Error(w, http.StatusInternalServerError, "servicio_no_configurado", "No se pudo guardar el cliente")
+		return
+	}
+	creado, err := m.ServicioClientes.Crear(r.Context(), entrada)
+	switch {
+	case errors.Is(err, dominio.ErrEntrenadorInvalido):
+		respuesta.Error(w, http.StatusUnprocessableEntity, "entrenador_invalido", "El entrenador indicado no existe")
+		return
+	case errors.Is(err, dominio.ErrClienteNoGuardado):
+		respuesta.Error(w, http.StatusUnprocessableEntity, "cliente_no_guardado", "No se pudo guardar el cliente; verifique que el correo no esté registrado")
+		return
+	case err != nil:
 		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo validar el entrenador")
 		return
 	}
-	cliente := entrada.AModelo()
-	if err := m.DB.Create(&cliente).Error; err != nil {
-		respuesta.Error(w, http.StatusUnprocessableEntity, "cliente_no_guardado", "No se pudo guardar el cliente; verifique que el correo no esté registrado")
-		return
-	}
-	respuesta.Exito(w, http.StatusCreated, aplicacion.ClienteSalidaDesdeDominio(cliente))
+	slog.Info("cliente_creado", "usuario", identidad.Nombre, "rol", identidad.Rol, "cliente_id", creado.ID, "resultado", "creado")
+	respuesta.Exito(w, http.StatusCreated, creado)
 }
 
 func (m *Manejador) listarClientes(w http.ResponseWriter, r *http.Request) {
-	var clientes []Cliente
-	query := m.DB.Preload("Entrenador").Preload("Rutinas").Order("id ASC")
-	if estado := r.URL.Query().Get("estado"); estado != "" {
-		if !estadosValidos[estado] {
+	identidad, ok := sesion.De(r)
+	if !ok || identidad.EntrenadorID == 0 {
+		respuesta.Error(w, http.StatusForbidden, "entrenador_no_vinculado", "La cuenta no tiene un perfil de entrenador asociado")
+		return
+	}
+	estado := r.URL.Query().Get("estado")
+	if estado != "" && !dominio.EstadoValido(estado) {
+		respuesta.Error(w, http.StatusUnprocessableEntity, "estado_invalido", "El filtro de estado de rutina no es válido")
+		return
+	}
+	if m.ServicioClientes == nil {
+		respuesta.Error(w, http.StatusInternalServerError, "servicio_no_configurado", "No se pudo obtener la lista de clientes")
+		return
+	}
+	respuestaSalida, err := m.ServicioClientes.Listar(r.Context(), identidad.EntrenadorID, estado)
+	if err != nil {
+		if errors.Is(err, aplicacion.ErrEstadoInvalido) {
 			respuesta.Error(w, http.StatusUnprocessableEntity, "estado_invalido", "El filtro de estado de rutina no es válido")
 			return
 		}
-		query = m.DB.Preload("Entrenador").Preload("Rutinas", "estado = ?", estado).Order("id ASC")
-	}
-	if err := query.Find(&clientes).Error; err != nil {
 		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo obtener la lista de clientes")
 		return
-	}
-	respuestaSalida := make([]aplicacion.ClienteListaSalida, 0, len(clientes))
-	for _, cliente := range clientes {
-		respuestaSalida = append(respuestaSalida, aplicacion.ClienteListaSalidaDesdeDominio(cliente))
 	}
 	respuesta.Exito(w, http.StatusOK, respuestaSalida)
 }
 
 func (m *Manejador) listarRutinas(w http.ResponseWriter, r *http.Request) {
 	estado := r.URL.Query().Get("estado")
-	if estado != "" && !estadosValidos[estado] {
+	if estado != "" && !dominio.EstadoValido(estado) {
 		respuesta.Error(w, http.StatusUnprocessableEntity, "estado_invalido",
 			"El filtro de estado de rutina no es válido")
 		return
@@ -128,7 +183,12 @@ func (m *Manejador) listarRutinas(w http.ResponseWriter, r *http.Request) {
 		respuesta.Error(w, http.StatusInternalServerError, "servicio_no_configurado", "No se pudo obtener la lista de rutinas")
 		return
 	}
-	rutinas, err := m.ServicioRutinas.Listar(r.Context(), estado)
+	identidad, ok := sesion.De(r)
+	if !ok || identidad.EntrenadorID == 0 {
+		respuesta.Error(w, http.StatusForbidden, "entrenador_no_vinculado", "La cuenta no tiene un perfil de entrenador asociado")
+		return
+	}
+	rutinas, err := m.ServicioRutinas.Listar(r.Context(), estado, identidad.EntrenadorID)
 	if err != nil {
 		respuesta.Error(w, http.StatusInternalServerError, "error_base",
 			"No se pudo obtener la lista de rutinas")
@@ -139,8 +199,8 @@ func (m *Manejador) listarRutinas(w http.ResponseWriter, r *http.Request) {
 
 func (m *Manejador) crearRutina(w http.ResponseWriter, r *http.Request) {
 	var entrada aplicacion.RutinaEntrada
-	if err := decodificar(r, &entrada); err != nil {
-		respuesta.Error(w, http.StatusBadRequest, "json_invalido", "El cuerpo debe ser un único JSON válido con campos conocidos")
+	if err := decodificar(w, r, &entrada); err != nil {
+		responderErrorJSON(w, err, "El cuerpo debe ser un único JSON válido con campos conocidos")
 		return
 	}
 	entrada.Titulo = strings.TrimSpace(entrada.Titulo)
@@ -153,23 +213,35 @@ func (m *Manejador) crearRutina(w http.ResponseWriter, r *http.Request) {
 		respuesta.Error(w, http.StatusUnprocessableEntity, "dias_semana_invalidos", "dias_semana debe estar entre 1 y 7")
 		return
 	}
-	if m.ServicioRutinas == nil {
+	if m.ServicioRutinas == nil || m.ServicioClientes == nil {
 		respuesta.Error(w, http.StatusInternalServerError, "servicio_no_configurado", "No se pudo guardar la rutina")
 		return
 	}
-	var creadoPor string
-	if s, ok := sesion.De(r); ok {
-		creadoPor = s.Nombre
+	identidad, ok := sesion.De(r)
+	if !ok || identidad.EntrenadorID == 0 {
+		respuesta.Error(w, http.StatusForbidden, "entrenador_no_vinculado", "La cuenta no tiene un perfil de entrenador asociado")
+		return
 	}
-	if rutina, err := m.ServicioRutinas.Crear(r.Context(), entrada, creadoPor); errors.Is(err, dominio.ErrClienteInvalido) {
+	pertenece, err := m.ServicioClientes.PerteneceAEntrenador(r.Context(), entrada.ClienteID, identidad.EntrenadorID)
+	if err != nil {
+		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo validar el cliente")
+		return
+	}
+	if !pertenece {
+		respuesta.Error(w, http.StatusUnprocessableEntity, "cliente_invalido", "El cliente no pertenece a este entrenador")
+		return
+	}
+	rutina, err := m.ServicioRutinas.Crear(r.Context(), entrada, identidad.Nombre, identidad.EntrenadorID)
+	if errors.Is(err, dominio.ErrClienteInvalido) {
 		respuesta.Error(w, http.StatusUnprocessableEntity, "cliente_invalido", "El cliente indicado no existe")
 		return
-	} else if err != nil {
+	}
+	if err != nil {
 		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo guardar la rutina")
 		return
-	} else {
-		respuesta.Exito(w, http.StatusCreated, rutina)
 	}
+	slog.Info("rutina_creada", "usuario", identidad.Nombre, "rol", identidad.Rol, "rutina_id", rutina.ID, "resultado", "creada")
+	respuesta.Exito(w, http.StatusCreated, rutina)
 }
 
 func (m *Manejador) verRutina(w http.ResponseWriter, r *http.Request) {
@@ -190,6 +262,11 @@ func (m *Manejador) verRutina(w http.ResponseWriter, r *http.Request) {
 		respuesta.Error(w, http.StatusInternalServerError, "error_base", "Error al buscar la rutina")
 		return
 	}
+	identidad, ok := sesion.De(r)
+	if !ok || !rutinaVisiblePara(rutina, identidad) {
+		respuesta.Error(w, http.StatusNotFound, "no_encontrada", "Rutina no encontrada")
+		return
+	}
 	respuesta.Exito(w, http.StatusOK, rutina)
 }
 
@@ -198,11 +275,12 @@ func (m *Manejador) actualizarRutina(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if m.ServicioRutinas == nil {
+	if m.ServicioRutinas == nil || m.ServicioClientes == nil {
 		respuesta.Error(w, http.StatusInternalServerError, "servicio_no_configurado", "Error al buscar la rutina")
 		return
 	}
-	if _, err := m.ServicioRutinas.Obtener(r.Context(), id); err != nil {
+	rutina, err := m.ServicioRutinas.Obtener(r.Context(), id)
+	if err != nil {
 		if errors.Is(err, dominio.ErrRutinaNoEncontrada) {
 			respuesta.Error(w, http.StatusNotFound, "no_encontrada", "Rutina no encontrada")
 			return
@@ -210,9 +288,14 @@ func (m *Manejador) actualizarRutina(w http.ResponseWriter, r *http.Request) {
 		respuesta.Error(w, http.StatusInternalServerError, "error_base", "Error al buscar la rutina")
 		return
 	}
+	identidad, ok := sesion.De(r)
+	if !ok || identidad.Rol != sesion.RolEntrenador || !rutinaVisiblePara(rutina, identidad) {
+		respuesta.Error(w, http.StatusNotFound, "no_encontrada", "Rutina no encontrada")
+		return
+	}
 	var entrada aplicacion.RutinaActualizacion
-	if err := decodificar(r, &entrada); err != nil {
-		respuesta.Error(w, http.StatusBadRequest, "json_invalido", "El cuerpo debe ser un único JSON válido con campos conocidos")
+	if err := decodificar(w, r, &entrada); err != nil {
+		responderErrorJSON(w, err, "El cuerpo debe ser un único JSON válido con campos conocidos")
 		return
 	}
 	entrada.Titulo = strings.TrimSpace(entrada.Titulo)
@@ -223,6 +306,15 @@ func (m *Manejador) actualizarRutina(w http.ResponseWriter, r *http.Request) {
 	}
 	if entrada.DiasSemana < 1 || entrada.DiasSemana > 7 {
 		respuesta.Error(w, http.StatusUnprocessableEntity, "dias_semana_invalidos", "dias_semana debe estar entre 1 y 7")
+		return
+	}
+	pertenece, err := m.ServicioClientes.PerteneceAEntrenador(r.Context(), entrada.ClienteID, identidad.EntrenadorID)
+	if err != nil {
+		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo validar el cliente")
+		return
+	}
+	if !pertenece {
+		respuesta.Error(w, http.StatusUnprocessableEntity, "cliente_invalido", "El cliente no pertenece a este entrenador")
 		return
 	}
 	actualizada, err := m.ServicioRutinas.Actualizar(r.Context(), id, entrada)
@@ -238,6 +330,7 @@ func (m *Manejador) actualizarRutina(w http.ResponseWriter, r *http.Request) {
 		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo actualizar la rutina")
 		return
 	}
+	slog.Info("rutina_actualizada", "usuario", identidad.Nombre, "rol", identidad.Rol, "rutina_id", actualizada.ID, "resultado", "actualizada")
 	respuesta.Exito(w, http.StatusOK, actualizada)
 }
 
@@ -250,6 +343,20 @@ func (m *Manejador) borrarRutina(w http.ResponseWriter, r *http.Request) {
 		respuesta.Error(w, http.StatusInternalServerError, "servicio_no_configurado", "No se pudo eliminar la rutina")
 		return
 	}
+	rutina, err := m.ServicioRutinas.Obtener(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, dominio.ErrRutinaNoEncontrada) {
+			respuesta.Error(w, http.StatusNotFound, "no_encontrada", "Rutina no encontrada")
+			return
+		}
+		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo buscar la rutina")
+		return
+	}
+	identidad, ok := sesion.De(r)
+	if !ok || identidad.Rol != sesion.RolEntrenador || !rutinaVisiblePara(rutina, identidad) {
+		respuesta.Error(w, http.StatusNotFound, "no_encontrada", "Rutina no encontrada")
+		return
+	}
 	filas, err := m.ServicioRutinas.Eliminar(r.Context(), id)
 	if err != nil {
 		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo eliminar la rutina")
@@ -259,5 +366,218 @@ func (m *Manejador) borrarRutina(w http.ResponseWriter, r *http.Request) {
 		respuesta.Error(w, http.StatusNotFound, "no_encontrada", "Rutina no encontrada")
 		return
 	}
+	slog.Info("rutina_eliminada", "usuario", identidad.Nombre, "rol", identidad.Rol, "rutina_id", id, "resultado", "eliminada")
 	respuesta.Exito(w, http.StatusOK, map[string]string{"mensaje": "Rutina eliminada"})
+}
+
+func (m *Manejador) listarEjercicios(w http.ResponseWriter, r *http.Request) {
+	if m.ServicioEntrenamiento == nil {
+		respuesta.Error(w, http.StatusInternalServerError, "servicio_no_configurado", "El catálogo no está disponible")
+		return
+	}
+	categoria := strings.TrimSpace(r.URL.Query().Get("categoria"))
+	nivel := strings.TrimSpace(r.URL.Query().Get("nivel"))
+	ejercicios, err := m.ServicioEntrenamiento.ListarEjercicios(r.Context(), categoria, nivel)
+	if err != nil {
+		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo obtener el catálogo de ejercicios")
+		return
+	}
+	respuesta.Exito(w, http.StatusOK, ejercicios)
+}
+
+func (m *Manejador) crearEjercicio(w http.ResponseWriter, r *http.Request) {
+	var entrada aplicacion.EjercicioEntrada
+	if err := decodificar(w, r, &entrada); err != nil {
+		responderErrorJSON(w, err, "El cuerpo debe ser un único JSON válido con campos conocidos")
+		return
+	}
+	entrada.Nombre = strings.TrimSpace(entrada.Nombre)
+	entrada.Descripcion = strings.TrimSpace(entrada.Descripcion)
+	entrada.Categoria = strings.TrimSpace(entrada.Categoria)
+	entrada.Nivel = strings.TrimSpace(entrada.Nivel)
+	entrada.Guia = strings.TrimSpace(entrada.Guia)
+	entrada.VideoURL = strings.TrimSpace(entrada.VideoURL)
+	if entrada.Nombre == "" || entrada.Descripcion == "" || entrada.Categoria == "" || entrada.Nivel == "" || entrada.Guia == "" {
+		respuesta.Error(w, http.StatusUnprocessableEntity, "datos_requeridos",
+			"Nombre, descripción, categoría, nivel y guía son obligatorios")
+		return
+	}
+	if entrada.Nivel != "principiante" && entrada.Nivel != "intermedio" && entrada.Nivel != "avanzado" {
+		respuesta.Error(w, http.StatusUnprocessableEntity, "nivel_invalido", "El nivel debe ser principiante, intermedio o avanzado")
+		return
+	}
+	if entrada.VideoURL != "" {
+		videoURL, err := url.Parse(entrada.VideoURL)
+		if err != nil || videoURL.Scheme != "https" || videoURL.Host == "" || videoURL.User != nil {
+			respuesta.Error(w, http.StatusUnprocessableEntity, "video_url_invalida", "video_url debe ser una dirección HTTPS válida")
+			return
+		}
+	}
+	if m.ServicioEntrenamiento == nil {
+		respuesta.Error(w, http.StatusInternalServerError, "servicio_no_configurado", "El catálogo no está disponible")
+		return
+	}
+	ejercicio, err := m.ServicioEntrenamiento.CrearEjercicio(r.Context(), entrada)
+	if err != nil {
+		if errors.Is(err, dominio.ErrEjercicioNoGuardado) {
+			respuesta.Error(w, http.StatusUnprocessableEntity, "ejercicio_no_guardado", "No se pudo guardar el ejercicio")
+			return
+		}
+		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo guardar el ejercicio")
+		return
+	}
+	identidad, _ := sesion.De(r)
+	slog.Info("ejercicio_creado", "usuario", identidad.Nombre, "rol", identidad.Rol, "ejercicio_id", ejercicio.ID, "resultado", "creado")
+	respuesta.Exito(w, http.StatusCreated, ejercicio)
+}
+
+func (m *Manejador) listarEjerciciosRutina(w http.ResponseWriter, r *http.Request) {
+	rutinaID, ok := idDeRuta(w, r)
+	if !ok {
+		return
+	}
+	if m.ServicioRutinas == nil || m.ServicioEntrenamiento == nil {
+		respuesta.Error(w, http.StatusInternalServerError, "servicio_no_configurado", "La planificación no está disponible")
+		return
+	}
+	rutina, err := m.ServicioRutinas.Obtener(r.Context(), rutinaID)
+	if err != nil {
+		if errors.Is(err, dominio.ErrRutinaNoEncontrada) {
+			respuesta.Error(w, http.StatusNotFound, "no_encontrada", "Rutina no encontrada")
+			return
+		}
+		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo buscar la rutina")
+		return
+	}
+	identidad, ok := sesion.De(r)
+	if !ok || !rutinaVisiblePara(rutina, identidad) {
+		respuesta.Error(w, http.StatusNotFound, "no_encontrada", "Rutina no encontrada")
+		return
+	}
+	asignaciones, err := m.ServicioEntrenamiento.ListarEjerciciosRutina(r.Context(), rutinaID)
+	if err != nil {
+		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo obtener la planificación")
+		return
+	}
+	respuesta.Exito(w, http.StatusOK, asignaciones)
+}
+
+func (m *Manejador) asignarEjercicioRutina(w http.ResponseWriter, r *http.Request) {
+	rutinaID, ok := idDeRuta(w, r)
+	if !ok {
+		return
+	}
+	var entrada aplicacion.RutinaEjercicioEntrada
+	if err := decodificar(w, r, &entrada); err != nil {
+		responderErrorJSON(w, err, "El cuerpo debe ser un único JSON válido")
+		return
+	}
+	if entrada.EjercicioID == 0 || entrada.Dia < 1 || entrada.Dia > 7 || entrada.Series < 1 ||
+		entrada.Repeticiones < 1 || entrada.DescansoSeg < 0 || strings.TrimSpace(entrada.RangoRPE) == "" {
+		respuesta.Error(w, http.StatusUnprocessableEntity, "datos_requeridos",
+			"Ejercicio, día, series, repeticiones, rango RPE y descanso son obligatorios")
+		return
+	}
+	if m.ServicioRutinas == nil || m.ServicioEntrenamiento == nil {
+		respuesta.Error(w, http.StatusInternalServerError, "servicio_no_configurado", "La planificación no está disponible")
+		return
+	}
+	rutina, err := m.ServicioRutinas.Obtener(r.Context(), rutinaID)
+	if err != nil {
+		if errors.Is(err, dominio.ErrRutinaNoEncontrada) {
+			respuesta.Error(w, http.StatusNotFound, "rutina_no_encontrada", "Rutina no encontrada")
+			return
+		}
+		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo buscar la rutina")
+		return
+	}
+	identidad, ok := sesion.De(r)
+	if !ok || identidad.Rol != sesion.RolEntrenador || !rutinaVisiblePara(rutina, identidad) {
+		respuesta.Error(w, http.StatusNotFound, "rutina_no_encontrada", "Rutina no encontrada")
+		return
+	}
+	asignacion, err := m.ServicioEntrenamiento.AsignarEjercicioRutina(r.Context(), rutinaID, entrada)
+	if errors.Is(err, dominio.ErrEjercicioInvalido) {
+		respuesta.Error(w, http.StatusUnprocessableEntity, "ejercicio_invalido", "El ejercicio indicado no existe")
+		return
+	}
+	if err != nil {
+		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo asignar el ejercicio")
+		return
+	}
+	slog.Info("ejercicio_asignado", "usuario", identidad.Nombre, "rol", identidad.Rol, "rutina_id", rutinaID, "asignacion_id", asignacion.ID, "resultado", "creada")
+	respuesta.Exito(w, http.StatusCreated, asignacion)
+}
+
+func (m *Manejador) registrarResultado(w http.ResponseWriter, r *http.Request) {
+	rutinaID, ok := idDeRuta(w, r)
+	if !ok {
+		return
+	}
+	var entrada aplicacion.ResultadoEntrenamientoEntrada
+	if err := decodificar(w, r, &entrada); err != nil {
+		responderErrorJSON(w, err, "El cuerpo debe ser un único JSON válido")
+		return
+	}
+	if entrada.RutinaEjercicioID == 0 || entrada.SeriesCompletadas < 0 ||
+		entrada.Repeticiones < 0 || entrada.PesoKg < 0 || entrada.RPE < 1 || entrada.RPE > 10 {
+		respuesta.Error(w, http.StatusUnprocessableEntity, "datos_requeridos",
+			"rutina_ejercicio_id, series, repeticiones, peso y RPE válido son obligatorios")
+		return
+	}
+
+	sesionActual, ok := sesion.De(r)
+	if !ok || sesionActual.ClienteID == 0 {
+		respuesta.Error(w, http.StatusForbidden, "cliente_no_vinculado", "La cuenta no tiene un perfil de cliente asociado")
+		return
+	}
+	if m.ServicioEntrenamiento == nil {
+		respuesta.Error(w, http.StatusInternalServerError, "servicio_no_configurado", "No se pudo registrar el entrenamiento")
+		return
+	}
+	resultado, err := m.ServicioEntrenamiento.RegistrarResultado(r.Context(), rutinaID, sesionActual.ClienteID, entrada)
+	switch {
+	case errors.Is(err, dominio.ErrRutinaNoEncontrada):
+		respuesta.Error(w, http.StatusNotFound, "no_encontrada", "Rutina no encontrada")
+		return
+	case errors.Is(err, dominio.ErrAsignacionInvalida):
+		respuesta.Error(w, http.StatusUnprocessableEntity, "asignacion_invalida", "El ejercicio no pertenece a esta rutina")
+		return
+	case err != nil:
+		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo guardar el resultado")
+		return
+	}
+	slog.Info("resultado_registrado", "usuario", sesionActual.Nombre, "rol", sesionActual.Rol, "rutina_id", rutinaID, "resultado_id", resultado.ID, "resultado", "creado")
+	respuesta.Exito(w, http.StatusCreated, resultado)
+}
+
+func (m *Manejador) verProgresoCliente(w http.ResponseWriter, r *http.Request) {
+	clienteID, ok := idDeRuta(w, r)
+	if !ok {
+		return
+	}
+	identidad, ok := sesion.De(r)
+	if !ok || identidad.EntrenadorID == 0 {
+		respuesta.Error(w, http.StatusForbidden, "entrenador_no_vinculado", "La cuenta no tiene un perfil de entrenador asociado")
+		return
+	}
+	if m.ServicioClientes == nil || m.ServicioEntrenamiento == nil {
+		respuesta.Error(w, http.StatusInternalServerError, "servicio_no_configurado", "No se pudo obtener el progreso")
+		return
+	}
+	pertenece, err := m.ServicioClientes.PerteneceAEntrenador(r.Context(), clienteID, identidad.EntrenadorID)
+	if err != nil {
+		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo validar el cliente")
+		return
+	}
+	if !pertenece {
+		respuesta.Error(w, http.StatusNotFound, "cliente_no_encontrado", "Cliente no encontrado")
+		return
+	}
+	resultados, err := m.ServicioEntrenamiento.ListarProgresoCliente(r.Context(), clienteID)
+	if err != nil {
+		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo obtener el progreso")
+		return
+	}
+	respuesta.Exito(w, http.StatusOK, resultados)
 }

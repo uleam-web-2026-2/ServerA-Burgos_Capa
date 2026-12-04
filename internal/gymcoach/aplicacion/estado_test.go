@@ -17,7 +17,7 @@ type repositorioEstadoPrueba struct {
 	forzarConflictoEstado bool
 }
 
-func (*repositorioEstadoPrueba) ListarRutinas(context.Context, string) ([]dominio.Rutina, error) {
+func (*repositorioEstadoPrueba) ListarRutinas(context.Context, string, uint) ([]dominio.Rutina, error) {
 	return nil, nil
 }
 
@@ -64,20 +64,21 @@ func (*repositorioEstadoPrueba) EliminarRutina(context.Context, uint) (int64, er
 }
 
 type avisadorEstadoPrueba struct {
-	destinatario string
+	destinatario uint
 	avisos       []Aviso
 }
 
-func (a *avisadorEstadoPrueba) Enviar(quien string, aviso Aviso) {
-	a.destinatario = quien
+func (a *avisadorEstadoPrueba) Enviar(clienteID uint, aviso Aviso) {
+	a.destinatario = clienteID
 	a.avisos = append(a.avisos, aviso)
 }
 
 func TestCambiarEstadoAvisaAlClienteDuenio(t *testing.T) {
 	repo := &repositorioEstadoPrueba{rutina: dominio.Rutina{
-		ID:      42,
-		Estado:  "pendiente",
-		Cliente: dominio.Cliente{Nombre: "Ana"},
+		ID:        42,
+		Estado:    "pendiente",
+		ClienteID: 8,
+		Cliente:   dominio.Cliente{Nombre: "Ana"},
 	}}
 	servicio := NuevoServicioRutinas(repo)
 	avisador := &avisadorEstadoPrueba{}
@@ -102,8 +103,8 @@ func TestCambiarEstadoAvisaAlClienteDuenio(t *testing.T) {
 	if rutina.Estado != "en_progreso" || repo.actualiza != 1 {
 		t.Fatalf("resultado inesperado: estado=%q escrituras=%d", rutina.Estado, repo.actualiza)
 	}
-	if avisador.destinatario != "Ana" || len(avisador.avisos) != 1 {
-		t.Fatalf("destinatario/avisos inesperados: %q, %d", avisador.destinatario, len(avisador.avisos))
+	if avisador.destinatario != 8 || len(avisador.avisos) != 1 {
+		t.Fatalf("destinatario/avisos inesperados: %d, %d", avisador.destinatario, len(avisador.avisos))
 	}
 	aviso := avisador.avisos[0]
 	if aviso.Tipo != "estado_cambiado" || aviso.ID != 42 || aviso.Estado != "en_progreso" {
@@ -167,11 +168,13 @@ func TestCambiarEstadoNoAvisaSiFallaLaEscritura(t *testing.T) {
 }
 
 type avisadorCreacionPrueba struct {
-	excluir string
-	avisos  []Aviso
+	entrenadorID uint
+	excluir      string
+	avisos       []Aviso
 }
 
-func (a *avisadorCreacionPrueba) AvisarCreacion(excluir string, aviso Aviso) {
+func (a *avisadorCreacionPrueba) AvisarCreacion(entrenadorID uint, excluir string, aviso Aviso) {
+	a.entrenadorID = entrenadorID
 	a.excluir = excluir
 	a.avisos = append(a.avisos, aviso)
 }
@@ -189,7 +192,7 @@ func TestCrearRutinaAvisaCreacionSoloSiSeGuardo(t *testing.T) {
 	avisadorFallo := &avisadorCreacionPrueba{}
 	servicioFallo.AvisarCreacionCon(avisadorFallo)
 
-	if _, err := servicioFallo.Crear(context.Background(), entrada, "luis"); !errors.Is(err, dominio.ErrClienteInvalido) {
+	if _, err := servicioFallo.Crear(context.Background(), entrada, "luis", 3); !errors.Is(err, dominio.ErrClienteInvalido) {
 		t.Fatalf("se esperaba ErrClienteInvalido; llegó %v", err)
 	}
 	if len(avisadorFallo.avisos) != 0 {
@@ -201,7 +204,7 @@ func TestCrearRutinaAvisaCreacionSoloSiSeGuardo(t *testing.T) {
 	avisadorOK := &avisadorCreacionPrueba{}
 	servicioOK.AvisarCreacionCon(avisadorOK)
 
-	creada, err := servicioOK.Crear(context.Background(), entrada, "luis")
+	creada, err := servicioOK.Crear(context.Background(), entrada, "luis", 3)
 	if err != nil {
 		t.Fatalf("no se esperaba error al crear: %v", err)
 	}
@@ -210,6 +213,9 @@ func TestCrearRutinaAvisaCreacionSoloSiSeGuardo(t *testing.T) {
 	}
 	if avisadorOK.excluir != "luis" {
 		t.Fatalf("se esperaba excluir=\"luis\"; llegó %q", avisadorOK.excluir)
+	}
+	if avisadorOK.entrenadorID != 3 {
+		t.Fatalf("se esperaba entrenador_id=3; llegó %d", avisadorOK.entrenadorID)
 	}
 	aviso := avisadorOK.avisos[0]
 	if aviso.Tipo != "rutina_nueva" || aviso.ID != 77 || aviso.Estado != "pendiente" {

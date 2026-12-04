@@ -10,17 +10,42 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Validar contrato OpenAPI
+        run: npx --yes @redocly/cli@1.34.24 lint docs/openapi.yaml --format=stylish
 
       - uses: actions/setup-go@v5
         with:
-          go-version: stable
+          go-version: 1.27.4
 
       - name: Verificación y pruebas
         run: |
           if [ -f go.mod ]; then
-            gofmt -l .
+            if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+              base="${{ github.event.pull_request.base.sha }}"
+            else
+              base="${{ github.event.before }}"
+            fi
+            files="$(git diff --name-only "$base" "$GITHUB_SHA" -- '*.go')"
+            failed=0
+            while IFS= read -r file; do
+              if [ -n "$file" ] && [ -n "$(gofmt -l "$file")" ]; then
+                echo "$file is not gofmt-formatted"
+                failed=1
+              fi
+            done <<< "$files"
+            if [ "$failed" -ne 0 ]; then exit 1; fi
             go vet ./...
             go test ./...
+            go build ./...
+            go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+            "$(go env GOPATH)/bin/govulncheck" ./...
           else
             echo "Aún no hay go.mod — el pipeline queda en espera (se activa como requisito en la semana 4)."
           fi

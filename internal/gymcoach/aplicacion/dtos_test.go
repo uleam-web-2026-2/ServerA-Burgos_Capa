@@ -12,7 +12,7 @@ import (
 
 type repositorioDtoPrueba struct{}
 
-func (*repositorioDtoPrueba) ListarRutinas(context.Context, string) ([]dominio.Rutina, error) {
+func (*repositorioDtoPrueba) ListarRutinas(context.Context, string, uint) ([]dominio.Rutina, error) {
 	return nil, nil
 }
 

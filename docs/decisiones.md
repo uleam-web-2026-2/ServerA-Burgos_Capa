@@ -65,7 +65,7 @@ Para enseñar el recorrido del `PATCH /rutinas/{id}`, abrir `internal/gymcoach/e
 
 ### D1 · Construcción en etapas
 
-La imagen compila la API con `golang:1.27` y ejecuta únicamente el binario
+La imagen compila la API con `golang:1.27.4` y ejecuta únicamente el binario
 estático en `gcr.io/distroless/static-debian13:nonroot`. Así las herramientas
 de compilación no forman parte de la imagen de ejecución. La imagen final
 `gymcoach:latest` midió 40,4 MB de uso en disco y 12,2 MB de contenido; la
@@ -86,7 +86,7 @@ por el PostgreSQL del host.
 
 ### D3 · Usuario de ejecución
 
-La imagen final usa el usuario `nonroot`; `docs/taller11/usuario.txt` registra
+La imagen final usa el usuario `nonroot`; `docs/talleres/taller11/usuario.txt` registra
 el UID `65532`. El proceso no necesita privilegios de root para atender la API.
 La imagen final expone el puerto `8080` y publica un puerto del host con
 `-p` como `-p 18081:8080`: el lado izquierdo es el puerto accesible desde Bruno
@@ -97,7 +97,7 @@ cuando `8080` ya estaba ocupado.
 ### D4 · Fechas en la respuesta
 
 La respuesta completa de `GET /rutinas/{id}` se guardó en
-`docs/taller11/peticiones.md`. No contiene campos de fecha ni hora, así que no
+`docs/talleres/taller11/peticiones.md`. No contiene campos de fecha ni hora, así que no
 hay una representación temporal que comparar entre la imagen local y
 Distroless; el posible efecto de la zona horaria no aplica al contrato actual.
 La línea base actual con `go run` sigue pendiente de repetición.
@@ -107,7 +107,7 @@ La línea base actual con `go run` sigue pendiente de repetición.
 Estas decisiones registran la configuración del Taller 11. El arranque
 desde tres bases vacías y la persistencia tras `down` se validaron localmente.
 La regresión HTTP de las seis peticiones pasó en la validación aislada descrita
-en `docs/taller11/peticiones.md`; falta la revisión cruzada.
+en `docs/talleres/taller11/peticiones.md`; falta la revisión cruzada.
 
 ### D5 · Red entre API y PostgreSQL
 
@@ -248,9 +248,9 @@ validación, autorización por propietario ni tratamiento seguro de datos.
 
 ### D3 · El token en la dirección
 
-- **Por qué `/ws` va fuera del guardia y el token se revisa antes de `Accept`:** La API `WebSocket` del navegador (`docs/taller13/pagina/index.html`) no permite enviar la cabecera `Authorization: Bearer ...` durante el handshake; si `/ws` pasara por `tokens.Autenticar` (`conSesion`), devolvería siempre `401 sin_token`. Por eso `main.go` registra `r.Get("/ws", avisos.Conectar)` fuera de `conSesion`, y `Conectar` valida `?token=` con `a.tokens.Leer` antes de llamar a `websocket.Accept`, respondiendo `401` (`sin_sesion` o `token_vencido`) sin abrir el socket.
+- **Por qué `/ws` va fuera del guardia y el token se revisa antes de `Accept`:** La API `WebSocket` del navegador (`docs/talleres/taller13/pagina/index.html`) no permite enviar la cabecera `Authorization: Bearer ...` durante el handshake; si `/ws` pasara por `tokens.Autenticar` (`conSesion`), devolvería siempre `401 sin_token`. Por eso `main.go` registra `r.Get("/ws", avisos.Conectar)` fuera de `conSesion`, y `Conectar` valida `?token=` con `a.tokens.Leer` antes de llamar a `websocket.Accept`, respondiendo `401` (`sin_sesion` o `token_vencido`) sin abrir el socket.
 - **Para qué sirve el origen si ya hay token:** `OriginPatterns: []string{origenFront}` (`http://localhost:5173`, compartido con CORS en `main.go`) impide que un sitio ajeno en el navegador abra un WebSocket hacia la API local (protección contra CSWSH), rechazando con `403`.
-- **Dónde queda el token y qué pasa si vence:** Al viajar en la query (`/ws?token=...`), `middleware.Logger` de `chi` imprime la ruta completa al finalizar `Conectar` (cuando la conexión se cierra), por lo que cualquier log guardado en `docs/taller13/logs_avisos.txt` debe enmascarar el token antes de versionarse. Si el token vence (`Duracion = 1h` en `internal/sesion/tokens.go`) mientras el socket sigue abierto, la conexión continúa viva porque `Leer` solo corre en el handshake; nuevas peticiones HTTP o una reconexión a `/ws` fallarán con `401`.
+- **Dónde queda el token y qué pasa si vence:** Al viajar en la query (`/ws?token=...`), `middleware.Logger` de `chi` imprime la ruta completa al finalizar `Conectar` (cuando la conexión se cierra), por lo que cualquier log guardado en `docs/talleres/taller13/logs_avisos.txt` debe enmascarar el token antes de versionarse. Si el token vence (`Duracion = 1h` en `internal/sesion/tokens.go`) mientras el socket sigue abierto, la conexión continúa viva porque `Leer` solo corre en el handshake; nuevas peticiones HTTP o una reconexión a `/ws` fallarán con `401`.
 
 ## Semana 13 · reto: lo nuevo, al negocio
 

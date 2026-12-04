@@ -1,5 +1,5 @@
 # Etapa de compilacion: descarga dependencias y genera un binario estatico.
-FROM golang:1.27 AS compilacion
+FROM golang:1.27.4 AS compilacion
 
 WORKDIR /src
 

@@ -20,7 +20,7 @@ func (e *TransicionProhibidaError) Error() string {
 }
 
 type RepositorioRutinas interface {
-	ListarRutinas(context.Context, string) ([]dominio.Rutina, error)
+	ListarRutinas(context.Context, string, uint) ([]dominio.Rutina, error)
 	CrearRutina(context.Context, *dominio.Rutina) error
 	ObtenerRutina(context.Context, uint) (dominio.Rutina, error)
 	ObtenerRutinaConCliente(context.Context, uint) (dominio.Rutina, error)
@@ -36,11 +36,11 @@ type Aviso struct {
 }
 
 type Avisador interface {
-	Enviar(quien string, aviso Aviso)
+	Enviar(clienteID uint, aviso Aviso)
 }
 
 type AvisadorCreacion interface {
-	AvisarCreacion(excluir string, aviso Aviso)
+	AvisarCreacion(entrenadorID uint, excluir string, aviso Aviso)
 }
 
 type ServicioRutinas struct {
@@ -61,8 +61,8 @@ func (s *ServicioRutinas) AvisarCreacionCon(avisador AvisadorCreacion) {
 	s.avisadorCreacion = avisador
 }
 
-func (s *ServicioRutinas) Listar(ctx context.Context, estado string) ([]RutinaSalida, error) {
-	rutinas, err := s.repositorio.ListarRutinas(ctx, estado)
+func (s *ServicioRutinas) Listar(ctx context.Context, estado string, entrenadorID uint) ([]RutinaSalida, error) {
+	rutinas, err := s.repositorio.ListarRutinas(ctx, estado, entrenadorID)
 	if err != nil {
 		return nil, err
 	}
@@ -73,14 +73,14 @@ func (s *ServicioRutinas) Listar(ctx context.Context, estado string) ([]RutinaSa
 	return respuesta, nil
 }
 
-func (s *ServicioRutinas) Crear(ctx context.Context, entrada RutinaEntrada, creadoPor string) (RutinaSalida, error) {
+func (s *ServicioRutinas) Crear(ctx context.Context, entrada RutinaEntrada, creadoPor string, entrenadorID uint) (RutinaSalida, error) {
 	rutina := entrada.AModelo()
 	rutina.Estado = "pendiente"
 	if err := s.repositorio.CrearRutina(ctx, &rutina); err != nil {
 		return RutinaSalida{}, err
 	}
 	if s.avisadorCreacion != nil {
-		s.avisadorCreacion.AvisarCreacion(creadoPor, Aviso{
+		s.avisadorCreacion.AvisarCreacion(entrenadorID, creadoPor, Aviso{
 			Tipo:   "rutina_nueva",
 			ID:     rutina.ID,
 			Estado: rutina.Estado,
@@ -132,7 +132,7 @@ func (s *ServicioRutinas) Cambiar(ctx context.Context, id uint, nuevoEstado stri
 	}
 
 	if s.avisador != nil {
-		s.avisador.Enviar(rutina.Cliente.Nombre, Aviso{
+		s.avisador.Enviar(rutina.ClienteID, Aviso{
 			Tipo:   "estado_cambiado",
 			ID:     id,
 			Estado: nuevoEstado,

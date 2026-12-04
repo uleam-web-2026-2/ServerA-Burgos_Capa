@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/gymcoach/aplicacion"
+	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/gymcoach/dominio"
 )
 
 func enrutadorDePrueba() http.Handler { return enrutadorCon(rolDePrueba) }
@@ -40,7 +41,7 @@ func TestActualizarRutinaRechazaEstadoEnElCuerpoDelPut(t *testing.T) {
 		`{"titulo":"Fuerza","descripcion":"Rutina","dias_semana":3,"estado":"completada","cliente_id":1}`,
 	))
 	var entrada aplicacion.RutinaActualizacion
-	if err := decodificar(req, &entrada); err == nil {
+	if err := decodificar(httptest.NewRecorder(), req, &entrada); err == nil {
 		t.Fatal("el DTO de actualización no debe aceptar el campo estado")
 	}
 }
@@ -68,8 +69,8 @@ func TestTransicionesDeRutina(t *testing.T) {
 	}
 	for _, caso := range casos {
 		t.Run(caso.de+"_a_"+caso.a, func(t *testing.T) {
-			if resultado := puedeTransicionar(caso.de, caso.a); resultado != caso.ok {
-				t.Fatalf("puedeTransicionar(%q, %q) = %v; se esperaba %v", caso.de, caso.a, resultado, caso.ok)
+			if resultado := dominio.PuedeTransicionar(caso.de, caso.a); resultado != caso.ok {
+				t.Fatalf("dominio.PuedeTransicionar(%q, %q) = %v; se esperaba %v", caso.de, caso.a, resultado, caso.ok)
 			}
 		})
 	}

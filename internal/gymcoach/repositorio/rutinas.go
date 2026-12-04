@@ -12,9 +12,13 @@ type Rutinas struct {
 	DB *gorm.DB
 }
 
-func (r *Rutinas) ListarRutinas(ctx context.Context, estado string) ([]dominio.Rutina, error) {
+func (r *Rutinas) ListarRutinas(ctx context.Context, estado string, entrenadorID uint) ([]dominio.Rutina, error) {
 	var rutinas []dominio.Rutina
 	query := r.DB.WithContext(ctx).Preload("Cliente").Order("id ASC")
+	if entrenadorID != 0 {
+		query = query.Where("cliente_id IN (?)",
+			r.DB.WithContext(ctx).Table("clientes").Select("id").Where("entrenador_id = ?", entrenadorID))
+	}
 	if estado != "" {
 		query = query.Where("estado = ?", estado)
 	}

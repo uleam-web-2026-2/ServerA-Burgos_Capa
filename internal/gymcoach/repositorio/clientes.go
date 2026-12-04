@@ -1,0 +1,55 @@
+package repositorio
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"gorm.io/gorm"
+
+	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/gymcoach/dominio"
+)
+
+// Clientes persiste y consulta clientes y entrenadores en PostgreSQL mediante GORM.
+type Clientes struct {
+	DB *gorm.DB
+}
+
+func (r *Clientes) ExisteEntrenador(ctx context.Context, entrenadorID uint) (bool, error) {
+	var entrenador dominio.Entrenador
+	err := r.DB.WithContext(ctx).First(&entrenador, entrenadorID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func (r *Clientes) CrearCliente(ctx context.Context, cliente *dominio.Cliente) error {
+	if err := r.DB.WithContext(ctx).Create(cliente).Error; err != nil {
+		return fmt.Errorf("%w: %w", dominio.ErrClienteNoGuardado, err)
+	}
+	return nil
+}
+
+func (r *Clientes) ListarClientesPorEntrenador(ctx context.Context, entrenadorID uint, estado string) ([]dominio.Cliente, error) {
+	var clientes []dominio.Cliente
+	query := r.DB.WithContext(ctx).Where("entrenador_id = ?", entrenadorID).
+		Preload("Entrenador")
+	if estado != "" {
+		query = query.Preload("Rutinas", "estado = ?", estado)
+	} else {
+		query = query.Preload("Rutinas")
+	}
+	err := query.Order("id ASC").Find(&clientes).Error
+	return clientes, err
+}
+
+func (r *Clientes) PerteneceAEntrenador(ctx context.Context, clienteID, entrenadorID uint) (bool, error) {
+	var cliente dominio.Cliente
+	err := r.DB.WithContext(ctx).Where("id = ? AND entrenador_id = ?", clienteID, entrenadorID).
+		First(&cliente).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, nil
+	}
+	return err == nil, err
+}

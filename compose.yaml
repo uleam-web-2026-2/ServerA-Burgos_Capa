@@ -1,4 +1,4 @@
-name: gymcoach-taller12
+name: gymcoach-hito3
 
 services:
   postgres:
@@ -21,6 +21,16 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:?Configure POSTGRES_USER in .env.compose}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Configure POSTGRES_PASSWORD in .env.compose}
       API_DB_PASSWORD: ${API_DB_PASSWORD:?Configure API_DB_PASSWORD in .env.compose}
+      PAGOS_DB_PASSWORD: ${PAGOS_DB_PASSWORD:-${API_DB_PASSWORD}}
+
+  cola:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 3s
 
   migracion:
     build:
@@ -31,6 +41,8 @@ services:
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable
       CLAVE_FIRMA: ${CLAVE_FIRMA:?Configure CLAVE_FIRMA in .env.compose}
+      CARGAR_DATOS_DEMO: ${CARGAR_DATOS_DEMO:-0}
+      ORIGEN_FRONT: ${ORIGEN_FRONT:-http://localhost:5173}
       PUERTO: ${PUERTO:-8080}
       TIEMPO_ESPERA_SEGUNDOS: ${TIEMPO_ESPERA_SEGUNDOS:-5}
       EJECUTAR_MIGRACIONES: "1"
@@ -53,10 +65,47 @@ services:
         psql -h postgres -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}" -v ON_ERROR_STOP=1 <<'SQL'
         REVOKE CREATE ON SCHEMA public FROM PUBLIC;
         GRANT USAGE ON SCHEMA public TO gymcoach_api;
-        GRANT SELECT ON TABLE entrenadores, usuarios TO gymcoach_api;
+        GRANT SELECT, INSERT ON TABLE entrenadores, usuarios TO gymcoach_api;
         GRANT SELECT, INSERT ON TABLE clientes TO gymcoach_api;
         GRANT SELECT, INSERT, UPDATE ON TABLE rutinas TO gymcoach_api;
-        GRANT USAGE ON SEQUENCE clientes_id_seq, rutinas_id_seq TO gymcoach_api;
+        GRANT SELECT, INSERT, UPDATE ON TABLE ejercicios, rutina_ejercicios, resultados_entrenamiento TO gymcoach_api;
+        GRANT SELECT, INSERT, UPDATE ON TABLE eventos_embudo, ordenes_pago TO gymcoach_api;
+        GRANT USAGE, SELECT ON SEQUENCE entrenadores_id_seq, usuarios_id_seq, clientes_id_seq, rutinas_id_seq,
+          ejercicios_id_seq, rutina_ejercicios_id_seq, resultados_entrenamiento_id_seq,
+          eventos_embudo_id_seq, ordenes_pago_id_seq TO gymcoach_api;
+        SQL
+    restart: "no"
+
+  migracion-pagos:
+    build:
+      context: ./pagos
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PAGOS_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/gymcoach_pagos?sslmode=disable
+      REDIS_URL: redis://cola:6379/0
+      EJECUTAR_MIGRACIONES: "1"
+      MIGRACION_SOLO: "1"
+    restart: "no"
+
+  permisos-pagos:
+    image: postgres:16-alpine
+    depends_on:
+      migracion-pagos:
+        condition: service_completed_successfully
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Configure POSTGRES_PASSWORD in .env.compose}
+      POSTGRES_USER: ${POSTGRES_USER:?Configure POSTGRES_USER in .env.compose}
+    command:
+      - sh
+      - -ec
+      - |
+        psql -h postgres -U "$${POSTGRES_USER}" -d gymcoach_pagos -v ON_ERROR_STOP=1 <<'SQL'
+        REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+        GRANT USAGE ON SCHEMA public TO gymcoach_pagos_api;
+        GRANT SELECT, INSERT ON TABLE pagos_transacciones TO gymcoach_pagos_api;
+        GRANT USAGE, SELECT ON SEQUENCE pagos_transacciones_id_seq TO gymcoach_pagos_api;
         SQL
     restart: "no"
 
@@ -66,16 +115,44 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      cola:
+        condition: service_healthy
       permisos-api:
         condition: service_completed_successfully
     environment:
       DATABASE_URL: postgres://gymcoach_api:${API_DB_PASSWORD:?Configure API_DB_PASSWORD in .env.compose}@postgres:5432/${POSTGRES_DB}?sslmode=disable
+      REDIS_URL: redis://cola:6379/0
       CLAVE_FIRMA: ${CLAVE_FIRMA:?Configure CLAVE_FIRMA in .env.compose}
+      CARGAR_DATOS_DEMO: "0"
+      ORIGEN_FRONT: ${ORIGEN_FRONT:-http://localhost:5173}
       PUERTO: ${PUERTO:-8080}
       TIEMPO_ESPERA_SEGUNDOS: ${TIEMPO_ESPERA_SEGUNDOS:-5}
       EJECUTAR_MIGRACIONES: "0"
+      IA_PROVEEDOR: ${IA_PROVEEDOR:-gemini}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODELO: ${GEMINI_MODELO:-gemini-2.5-flash}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODELO: ${GROQ_MODELO:-llama-3.3-70b-versatile}
     ports:
       - "${PUERTO:-8080}:${PUERTO:-8080}"
+
+  pagos:
+    build:
+      context: ./pagos
+    depends_on:
+      postgres:
+        condition: service_healthy
+      cola:
+        condition: service_healthy
+      permisos-pagos:
+        condition: service_completed_successfully
+    environment:
+      PAGOS_DATABASE_URL: postgres://gymcoach_pagos_api:${PAGOS_DB_PASSWORD:-${API_DB_PASSWORD}}@postgres:5432/gymcoach_pagos?sslmode=disable
+      REDIS_URL: redis://cola:6379/0
+      PAGOS_PUERTO: ${PAGOS_PUERTO:-8081}
+      EJECUTAR_MIGRACIONES: "0"
+    ports:
+      - "${PAGOS_PUERTO:-8081}:${PAGOS_PUERTO:-8081}"
 
 volumes:
   postgres_data:

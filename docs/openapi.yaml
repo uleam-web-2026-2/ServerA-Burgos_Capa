@@ -8,10 +8,33 @@ servers:
 security:
   - BearerAuth: []
 paths:
+  /salud:
+    get:
+      operationId: verificarSalud
+      summary: Comprueba que la API está disponible
+      security: []
+      responses:
+        "200":
+          description: API disponible
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  datos:
+                    type: object
+                    properties:
+                      estado:
+                        type: string
+        "400":
+          description: Solicitud HTTP malformada antes de procesar la ruta.
   /clientes:
     get:
       operationId: listarClientes
       summary: Lista clientes con entrenador y rutinas
+      description: Solo muestra los clientes asociados al entrenador autenticado.
       parameters:
         - name: estado
           in: query
@@ -50,6 +73,11 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/NuevoCliente"
+            example:
+              nombre: Daniela Vera
+              correo: daniela@example.test
+              objetivo: Mejorar fuerza y condición física.
+              entrenador_id: 1
       responses:
         "201":
           description: Cliente creado
@@ -67,6 +95,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          $ref: "#/components/responses/Error413"
         "422":
           description: Datos incompletos, entrenador inexistente o correo duplicado
           content:
@@ -83,6 +113,7 @@ paths:
     get:
       operationId: listarRutinas
       summary: Lista rutinas con su cliente
+      description: Solo muestra rutinas de clientes asociados al entrenador autenticado.
       parameters:
         - name: estado
           in: query
@@ -121,6 +152,11 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/NuevaRutina"
+            example:
+              titulo: Fuerza base
+              descripcion: Plan progresivo de fuerza para nivel intermedio.
+              dias_semana: 3
+              cliente_id: 1
       responses:
         "201":
           description: Rutina creada
@@ -138,6 +174,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          $ref: "#/components/responses/Error413"
         "422":
           description: Datos inválidos o cliente inexistente
           content:
@@ -156,6 +194,7 @@ paths:
     get:
       operationId: verRutina
       summary: Consulta una rutina y su cliente
+      description: Solo es visible para el cliente asignado y el entrenador responsable.
       responses:
         "200":
           description: Rutina encontrada
@@ -193,6 +232,8 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/CambioEstadoRutina"
+            example:
+              estado: en_progreso
       responses:
         "200":
           description: Estado actualizado
@@ -206,6 +247,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          $ref: "#/components/responses/Error413"
         "401":
           $ref: "#/components/responses/Error401"
         "403":
@@ -261,6 +304,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          $ref: "#/components/responses/Error413"
         "404":
           description: Rutina no encontrada
           content:
@@ -311,6 +356,224 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /ejercicios:
+    get:
+      operationId: listarEjercicios
+      summary: Consulta el catálogo de ejercicios
+      description: Requiere sesión de entrenador o cliente.
+      parameters:
+        - name: categoria
+          in: query
+          schema:
+            type: string
+        - name: nivel
+          in: query
+          schema:
+            type: string
+            enum: [principiante, intermedio, avanzado]
+      responses:
+        "200":
+          description: Ejercicios disponibles
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaListaEjercicios"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "500":
+          description: Error de base de datos
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      operationId: crearEjercicio
+      summary: Agrega un ejercicio al catálogo
+      description: Solo entrenador.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NuevoEjercicio"
+            example:
+              nombre: Sentadilla goblet
+              descripcion: Sentadilla con mancuerna sostenida frente al pecho.
+              categoria: Piernas
+              nivel: principiante
+              guia: Mantenga el tronco erguido y descienda con control.
+      responses:
+        "201":
+          description: Ejercicio creado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaEjercicio"
+        "400":
+          description: JSON inválido
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "422":
+          description: Datos del ejercicio inválidos
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /rutinas/{id}/ejercicios:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    get:
+      operationId: listarEjerciciosRutina
+      summary: Consulta la planificación de una rutina
+      description: Requiere sesión y acceso a la rutina como cliente asignado o entrenador responsable.
+      responses:
+        "200":
+          description: Ejercicios ordenados por día
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaListaRutinaEjercicios"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "404":
+          description: Rutina no encontrada o no accesible
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      operationId: asignarEjercicioRutina
+      summary: Asigna un ejercicio a una rutina
+      description: Solo el entrenador responsable de la rutina.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NuevaAsignacionEjercicio"
+            example:
+              ejercicio_id: 1
+              dia: 1
+              series: 4
+              repeticiones: 8
+              rango_rpe: 7-8
+              descanso_seg: 120
+              notas: Mantener técnica controlada.
+      responses:
+        "201":
+          description: Ejercicio asignado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaRutinaEjercicio"
+        "400":
+          description: JSON inválido
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          description: Rutina no encontrada o no accesible
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Datos de asignación inválidos
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /rutinas/{id}/resultados:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    post:
+      operationId: registrarResultado
+      summary: Registra el entrenamiento realizado
+      description: Solo el cliente asignado a la rutina.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NuevoResultadoEntrenamiento"
+            example:
+              rutina_ejercicio_id: 1
+              series_completadas: 4
+              repeticiones: 8
+              peso_kg: 30
+              rpe: 7
+              sensacion: bien
+              notas: Completé todas las series con buena técnica.
+      responses:
+        "201":
+          description: Resultado registrado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaResultadoEntrenamiento"
+        "400":
+          description: JSON inválido
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          description: Rutina no encontrada o no accesible
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Resultado o ejercicio inválido
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /clientes/{id}/progreso:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    get:
+      operationId: verProgresoCliente
+      summary: Consulta resultados de entrenamiento de un cliente
+      description: Solo el entrenador responsable del cliente.
+      responses:
+        "200":
+          description: Historial de resultados
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaListaResultados"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          description: Cliente no encontrado o no accesible
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /login:
     post:
       operationId: iniciarSesion
@@ -335,6 +598,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          $ref: "#/components/responses/Error413"
         "401":
           description: Usuario o contraseña incorrectos
           content:
@@ -362,6 +627,12 @@ components:
             $ref: "#/components/schemas/ErrorResponse"
     Error403:
       description: El token es válido, pero el rol no tiene permiso
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Error413:
+      description: El cuerpo de la solicitud supera el límite de 1 MiB
       content:
         application/json:
           schema:
@@ -461,6 +732,149 @@ components:
         cliente_id:
           type: integer
           minimum: 1
+    NuevoEjercicio:
+      type: object
+      additionalProperties: false
+      required: [nombre, descripcion, categoria, nivel, guia]
+      properties:
+        nombre:
+          type: string
+          minLength: 1
+        descripcion:
+          type: string
+          minLength: 1
+        categoria:
+          type: string
+          minLength: 1
+        nivel:
+          type: string
+          enum: [principiante, intermedio, avanzado]
+        video_url:
+          description: URL opcional a una demostración segura.
+          anyOf:
+            - type: string
+              const: ""
+            - type: string
+              format: uri
+              pattern: "^https://"
+        guia:
+          type: string
+          minLength: 1
+    NuevaAsignacionEjercicio:
+      type: object
+      additionalProperties: false
+      required: [ejercicio_id, dia, series, repeticiones, rango_rpe, descanso_seg]
+      properties:
+        ejercicio_id:
+          type: integer
+          minimum: 1
+        dia:
+          type: integer
+          minimum: 1
+          maximum: 7
+        series:
+          type: integer
+          minimum: 1
+        repeticiones:
+          type: integer
+          minimum: 1
+        rango_rpe:
+          type: string
+          minLength: 1
+        descanso_seg:
+          type: integer
+          minimum: 0
+        notas:
+          type: string
+    NuevoResultadoEntrenamiento:
+      type: object
+      additionalProperties: false
+      required: [rutina_ejercicio_id, series_completadas, repeticiones, peso_kg, rpe]
+      properties:
+        rutina_ejercicio_id:
+          type: integer
+          minimum: 1
+        series_completadas:
+          type: integer
+          minimum: 0
+        repeticiones:
+          type: integer
+          minimum: 0
+        peso_kg:
+          type: number
+          minimum: 0
+        rpe:
+          type: integer
+          minimum: 1
+          maximum: 10
+        sensacion:
+          type: string
+        notas:
+          type: string
+    Ejercicio:
+      type: object
+      required: [id, nombre, descripcion, categoria, nivel, guia]
+      properties:
+        id:
+          type: integer
+        nombre:
+          type: string
+        descripcion:
+          type: string
+        categoria:
+          type: string
+        nivel:
+          type: string
+        video_url:
+          type: string
+        guia:
+          type: string
+    RutinaEjercicio:
+      type: object
+      required: [id, rutina_id, ejercicio_id, dia, series, repeticiones, rango_rpe, descanso_seg]
+      properties:
+        id:
+          type: integer
+        rutina_id:
+          type: integer
+        ejercicio_id:
+          type: integer
+        ejercicio:
+          $ref: "#/components/schemas/Ejercicio"
+        dia:
+          type: integer
+        series:
+          type: integer
+        repeticiones:
+          type: integer
+        rango_rpe:
+          type: string
+        descanso_seg:
+          type: integer
+        notas:
+          type: string
+    ResultadoEntrenamiento:
+      type: object
+      required: [id, rutina_ejercicio_id, cliente_id, series_completadas, repeticiones, peso_kg, rpe]
+      properties:
+        id:
+          type: integer
+        rutina_ejercicio_id:
+          type: integer
+        cliente_id:
+          type: integer
+        series_completadas:
+          type: integer
+        repeticiones:
+          type: integer
+        peso_kg:
+          type: number
+        rpe:
+          type: integer
+        sensacion:
+          type: string
+        notas:
+          type: string
     Entrenador:
       type: object
       additionalProperties: false
@@ -591,6 +1005,66 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Rutina"
+    RespuestaEjercicio:
+      type: object
+      required: [ok, datos]
+      properties:
+        ok:
+          type: boolean
+          const: true
+        datos:
+          $ref: "#/components/schemas/Ejercicio"
+    RespuestaListaEjercicios:
+      type: object
+      required: [ok, datos]
+      properties:
+        ok:
+          type: boolean
+          const: true
+        datos:
+          type: array
+          items:
+            $ref: "#/components/schemas/Ejercicio"
+    RespuestaRutinaEjercicio:
+      type: object
+      required: [ok, datos]
+      properties:
+        ok:
+          type: boolean
+          const: true
+        datos:
+          $ref: "#/components/schemas/RutinaEjercicio"
+    RespuestaListaRutinaEjercicios:
+      type: object
+      required: [ok, datos]
+      properties:
+        ok:
+          type: boolean
+          const: true
+        datos:
+          type: array
+          items:
+            $ref: "#/components/schemas/RutinaEjercicio"
+    RespuestaResultadoEntrenamiento:
+      type: object
+      required: [ok, datos]
+      properties:
+        ok:
+          type: boolean
+          const: true
+        datos:
+          $ref: "#/components/schemas/ResultadoEntrenamiento"
+    RespuestaListaResultados:
+      type: object
+      required: [ok, datos]
+      properties:
+        ok:
+          type: boolean
+          const: true
+        datos:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResultadoEntrenamiento"
     RespuestaMensaje:
       type: object
       required: [ok, datos]

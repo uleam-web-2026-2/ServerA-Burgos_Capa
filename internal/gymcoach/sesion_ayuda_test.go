@@ -16,18 +16,24 @@ const rolDePrueba = sesion.RolEntrenador // el rol con permiso en más rutas
 // tokensDePrueba firma con un secreto que solo existe en las pruebas.
 var tokensDePrueba = sesion.NuevosTokens("secreto-solo-de-las-pruebas")
 
-// enrutadorCon arma el servidor de prueba, SIN base de datos (DB: nil),
+// enrutadorCon arma el servidor de prueba, SIN base de datos ni repositorios,
 // con las mismas rutas y los mismos niveles que usa main.go.
 // Con un rol, todas las peticiones entran con el token de un usuario de
 // ese rol. Con "" entran sin token.
 func enrutadorCon(rol string) http.Handler {
 	r := chi.NewRouter()
-	(&Manejador{DB: nil}).Rutas(r, tokensDePrueba) // el mismo Rutas de main.go
+	(&Manejador{}).Rutas(r, tokensDePrueba) // el mismo Rutas de main.go
 	if rol == "" {
 		return r
 	}
-	token, err := tokensDePrueba.Emitir(
-		sesion.Usuario{ID: 1, Nombre: "prueba", Rol: rol})
+	usuario := sesion.Usuario{ID: 1, Nombre: "prueba", Rol: rol}
+	idPerfil := uint(1)
+	if rol == sesion.RolCliente {
+		usuario.ClienteID = &idPerfil
+	} else if rol == sesion.RolEntrenador {
+		usuario.EntrenadorID = &idPerfil
+	}
+	token, err := tokensDePrueba.Emitir(usuario)
 	if err != nil {
 		panic(err)
 	}
