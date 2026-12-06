@@ -4,6 +4,46 @@ Este documento divide los requisitos de las guías de Pagos, IA, MCP y
 despliegue en fases verificables. Se actualizará al terminar cada fase;
 ninguna tarea se marcará como completada sin código o evidencia comprobable.
 
+## Resumen ejecutivo
+
+### Implementado y verificable en código
+
+- [x] WebSocket autenticado con entrega selectiva por ID de usuario.
+- [x] Asociación explícita por ID entre cuentas y perfiles demo.
+- [x] Filtros de propietario en clientes y rutinas dentro de los servicios.
+- [x] Pagos con clave idempotente, transacción de pago y cola
+  `cobro_pedido`, consumidor separado y publicación de `cobro_resuelto`.
+- [x] Interfaz `Modelo` con adaptadores Gemini, Groq y proveedor simulado.
+- [x] Endpoint `POST /reservas/interpretar`, timeout y límite por usuario.
+- [x] Servidor MCP JSON-RPC en `/mcp` con cuatro herramientas:
+  `listar_clientes`, `crear_cliente`, `listar_rutinas` y `crear_rutina`.
+- [x] Interfaz local mínima para pagos e interpretación con IA.
+- [x] Actualizaciones de README, esquema SQL, Docker Compose, OpenAPI y
+  decisiones técnicas.
+
+### Verificado automáticamente
+
+- [x] Suite completa: `go test -p 1 ./... -count=1 -timeout 120s` pasa.
+- [x] Build completo: `go build ./...` pasa.
+- [x] Pruebas dirigidas de propiedad, pagos, IA y MCP pasan.
+- [x] `git diff --check` pasa.
+
+### Pendiente de verificación real
+
+- [ ] Ejecutar migraciones y consumidores contra PostgreSQL real.
+- [ ] Validar pagos con el consumidor activo y una pasarela simulada o real.
+- [ ] Validar Gemini y Groq con credenciales propias sin publicar las claves.
+- [ ] Probar manualmente todas las herramientas MCP con un cliente JSON-RPC.
+- [ ] Ejecutar el lint de OpenAPI con Redocly.
+- [ ] Ejecutar y guardar las evidencias HTTP y WebSocket de Taller 13.
+- [ ] Completar despliegue en Render y Neon y guardar solo evidencias públicas
+  sin tokens ni secretos.
+
+El commit actual de estos avances es `6862b1e`
+(`feat: integra pagos IA MCP y propietario`). Las fases siguientes no deben
+presentarse como terminadas hasta repetir estas pruebas en PostgreSQL y contra
+los servicios externos.
+
 ## Estado inicial
 
 - Rama revisada: `taller13`; el árbol de trabajo estaba limpio al iniciar la revisión.
