@@ -15,9 +15,9 @@ type BaseModel struct {
 
 type Entrenador struct {
 	BaseModel
-	Nombre    string    `json:"nombre" gorm:"not null"`
-	Correo    string    `json:"correo" gorm:"uniqueIndex;not null"`
-	Clientes  []Cliente `json:"clientes,omitempty" gorm:"foreignKey:EntrenadorID"`
+	Nombre   string    `json:"nombre" gorm:"not null"`
+	Correo   string    `json:"correo" gorm:"uniqueIndex;not null"`
+	Clientes []Cliente `json:"clientes,omitempty" gorm:"foreignKey:EntrenadorID"`
 }
 
 func (Entrenador) TableName() string {
