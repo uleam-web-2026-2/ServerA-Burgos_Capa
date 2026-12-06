@@ -103,7 +103,7 @@ func TestAdaptadorHTTPIndisponibleDevuelveErrorControlado(t *testing.T) {
 
 func TestServicioIARespetaCancelacionPorTimeout(t *testing.T) {
 	servidor := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		<-r.Context().Done()
+		time.Sleep(100 * time.Millisecond)
 	}))
 	defer servidor.Close()
 
