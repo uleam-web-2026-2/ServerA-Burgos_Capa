@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
-	"gorm.io/gorm"
 
 	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/gymcoach/aplicacion"
 	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/gymcoach/dominio"
@@ -18,8 +17,8 @@ import (
 )
 
 type Manejador struct {
-	DB              *gorm.DB
-	ServicioRutinas *aplicacion.ServicioRutinas
+	ServicioClientes *aplicacion.ServicioClientes
+	ServicioRutinas  *aplicacion.ServicioRutinas
 }
 
 func (m *Manejador) Rutas(r chi.Router, tokens *sesion.Tokens) {
@@ -66,6 +65,14 @@ func idDeRuta(w http.ResponseWriter, r *http.Request) (uint, bool) {
 	return uint(n), true
 }
 
+func actorDePeticion(r *http.Request) (dominio.Actor, bool) {
+	identidad, ok := sesion.De(r)
+	if !ok || identidad.UsuarioID == 0 {
+		return dominio.Actor{}, false
+	}
+	return dominio.Actor{UsuarioID: identidad.UsuarioID, Rol: identidad.Rol}, true
+}
+
 func (m *Manejador) crearCliente(w http.ResponseWriter, r *http.Request) {
 	var entrada aplicacion.ClienteEntrada
 	if err := decodificar(r, &entrada); err != nil {
@@ -79,42 +86,56 @@ func (m *Manejador) crearCliente(w http.ResponseWriter, r *http.Request) {
 		respuesta.Error(w, http.StatusUnprocessableEntity, "datos_requeridos", "Nombre, correo, objetivo y entrenador_id son obligatorios")
 		return
 	}
-	var entrenador Entrenador
-	if err := m.DB.First(&entrenador, entrada.EntrenadorID).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			respuesta.Error(w, http.StatusUnprocessableEntity, "entrenador_invalido", "El entrenador indicado no existe")
-			return
-		}
-		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo validar el entrenador")
+	actor, ok := actorDePeticion(r)
+	if !ok {
+		respuesta.Error(w, http.StatusUnauthorized, "sin_sesion", "se requiere una sesión válida")
 		return
 	}
-	cliente := entrada.AModelo()
-	if err := m.DB.Create(&cliente).Error; err != nil {
+	if m.ServicioClientes == nil {
+		respuesta.Error(w, http.StatusInternalServerError, "servicio_no_configurado", "No se pudo guardar el cliente")
+		return
+	}
+	cliente, err := m.ServicioClientes.Crear(r.Context(), actor, entrada)
+	if errors.Is(err, dominio.ErrPermisoDenegado) {
+		respuesta.Error(w, http.StatusForbidden, "propietario_no_permitido", "No puede crear clientes para otro entrenador")
+		return
+	}
+	if errors.Is(err, dominio.ErrEntrenadorInvalido) {
+		respuesta.Error(w, http.StatusUnprocessableEntity, "entrenador_invalido", "El entrenador indicado no existe")
+		return
+	}
+	if err != nil {
 		respuesta.Error(w, http.StatusUnprocessableEntity, "cliente_no_guardado", "No se pudo guardar el cliente; verifique que el correo no esté registrado")
 		return
 	}
-	respuesta.Exito(w, http.StatusCreated, aplicacion.ClienteSalidaDesdeDominio(cliente))
+	respuesta.Exito(w, http.StatusCreated, cliente)
 }
 
 func (m *Manejador) listarClientes(w http.ResponseWriter, r *http.Request) {
-	var clientes []Cliente
-	query := m.DB.Preload("Entrenador").Preload("Rutinas").Order("id ASC")
-	if estado := r.URL.Query().Get("estado"); estado != "" {
-		if !estadosValidos[estado] {
-			respuesta.Error(w, http.StatusUnprocessableEntity, "estado_invalido", "El filtro de estado de rutina no es válido")
-			return
-		}
-		query = m.DB.Preload("Entrenador").Preload("Rutinas", "estado = ?", estado).Order("id ASC")
+	estado := r.URL.Query().Get("estado")
+	if estado != "" && !estadosValidos[estado] {
+		respuesta.Error(w, http.StatusUnprocessableEntity, "estado_invalido", "El filtro de estado de rutina no es válido")
+		return
 	}
-	if err := query.Find(&clientes).Error; err != nil {
+	actor, ok := actorDePeticion(r)
+	if !ok {
+		respuesta.Error(w, http.StatusUnauthorized, "sin_sesion", "se requiere una sesión válida")
+		return
+	}
+	if m.ServicioClientes == nil {
+		respuesta.Error(w, http.StatusInternalServerError, "servicio_no_configurado", "No se pudo obtener la lista de clientes")
+		return
+	}
+	clientes, err := m.ServicioClientes.Listar(r.Context(), actor, estado)
+	if errors.Is(err, dominio.ErrPermisoDenegado) {
+		respuesta.Error(w, http.StatusForbidden, "rol_no_permitido", "solo el rol entrenador puede hacer esto")
+		return
+	}
+	if err != nil {
 		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo obtener la lista de clientes")
 		return
 	}
-	respuestaSalida := make([]aplicacion.ClienteListaSalida, 0, len(clientes))
-	for _, cliente := range clientes {
-		respuestaSalida = append(respuestaSalida, aplicacion.ClienteListaSalidaDesdeDominio(cliente))
-	}
-	respuesta.Exito(w, http.StatusOK, respuestaSalida)
+	respuesta.Exito(w, http.StatusOK, clientes)
 }
 
 func (m *Manejador) listarRutinas(w http.ResponseWriter, r *http.Request) {
@@ -128,7 +149,16 @@ func (m *Manejador) listarRutinas(w http.ResponseWriter, r *http.Request) {
 		respuesta.Error(w, http.StatusInternalServerError, "servicio_no_configurado", "No se pudo obtener la lista de rutinas")
 		return
 	}
-	rutinas, err := m.ServicioRutinas.Listar(r.Context(), estado)
+	actor, ok := actorDePeticion(r)
+	if !ok {
+		respuesta.Error(w, http.StatusUnauthorized, "sin_sesion", "se requiere una sesión válida")
+		return
+	}
+	rutinas, err := m.ServicioRutinas.Listar(r.Context(), actor, estado)
+	if errors.Is(err, dominio.ErrPermisoDenegado) {
+		respuesta.Error(w, http.StatusForbidden, "rol_no_permitido", "solo el rol entrenador puede hacer esto")
+		return
+	}
 	if err != nil {
 		respuesta.Error(w, http.StatusInternalServerError, "error_base",
 			"No se pudo obtener la lista de rutinas")
@@ -157,8 +187,16 @@ func (m *Manejador) crearRutina(w http.ResponseWriter, r *http.Request) {
 		respuesta.Error(w, http.StatusInternalServerError, "servicio_no_configurado", "No se pudo guardar la rutina")
 		return
 	}
-	if rutina, err := m.ServicioRutinas.Crear(r.Context(), entrada); errors.Is(err, dominio.ErrClienteInvalido) {
+	actor, ok := actorDePeticion(r)
+	if !ok {
+		respuesta.Error(w, http.StatusUnauthorized, "sin_sesion", "se requiere una sesión válida")
+		return
+	}
+	if rutina, err := m.ServicioRutinas.Crear(r.Context(), actor, entrada); errors.Is(err, dominio.ErrClienteInvalido) {
 		respuesta.Error(w, http.StatusUnprocessableEntity, "cliente_invalido", "El cliente indicado no existe")
+		return
+	} else if errors.Is(err, dominio.ErrPermisoDenegado) {
+		respuesta.Error(w, http.StatusForbidden, "rol_no_permitido", "solo el rol entrenador puede hacer esto")
 		return
 	} else if err != nil {
 		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo guardar la rutina")
@@ -177,7 +215,16 @@ func (m *Manejador) verRutina(w http.ResponseWriter, r *http.Request) {
 		respuesta.Error(w, http.StatusInternalServerError, "servicio_no_configurado", "Error al buscar la rutina")
 		return
 	}
-	rutina, err := m.ServicioRutinas.Obtener(r.Context(), id)
+	actor, ok := actorDePeticion(r)
+	if !ok {
+		respuesta.Error(w, http.StatusUnauthorized, "sin_sesion", "se requiere una sesión válida")
+		return
+	}
+	rutina, err := m.ServicioRutinas.Obtener(r.Context(), actor, id)
+	if errors.Is(err, dominio.ErrPermisoDenegado) {
+		respuesta.Error(w, http.StatusForbidden, "rol_no_permitido", "solo cliente o entrenador puede consultar esto")
+		return
+	}
 	if errors.Is(err, dominio.ErrRutinaNoEncontrada) {
 		respuesta.Error(w, http.StatusNotFound, "no_encontrada", "Rutina no encontrada")
 		return
@@ -198,9 +245,18 @@ func (m *Manejador) actualizarRutina(w http.ResponseWriter, r *http.Request) {
 		respuesta.Error(w, http.StatusInternalServerError, "servicio_no_configurado", "Error al buscar la rutina")
 		return
 	}
-	if _, err := m.ServicioRutinas.Obtener(r.Context(), id); err != nil {
+	actor, ok := actorDePeticion(r)
+	if !ok {
+		respuesta.Error(w, http.StatusUnauthorized, "sin_sesion", "se requiere una sesión válida")
+		return
+	}
+	if _, err := m.ServicioRutinas.Obtener(r.Context(), actor, id); err != nil {
 		if errors.Is(err, dominio.ErrRutinaNoEncontrada) {
 			respuesta.Error(w, http.StatusNotFound, "no_encontrada", "Rutina no encontrada")
+			return
+		}
+		if errors.Is(err, dominio.ErrPermisoDenegado) {
+			respuesta.Error(w, http.StatusForbidden, "rol_no_permitido", "solo el rol entrenador puede hacer esto")
 			return
 		}
 		respuesta.Error(w, http.StatusInternalServerError, "error_base", "Error al buscar la rutina")
@@ -221,13 +277,17 @@ func (m *Manejador) actualizarRutina(w http.ResponseWriter, r *http.Request) {
 		respuesta.Error(w, http.StatusUnprocessableEntity, "dias_semana_invalidos", "dias_semana debe estar entre 1 y 7")
 		return
 	}
-	actualizada, err := m.ServicioRutinas.Actualizar(r.Context(), id, entrada)
+	actualizada, err := m.ServicioRutinas.Actualizar(r.Context(), actor, id, entrada)
 	if errors.Is(err, dominio.ErrClienteInvalido) {
 		respuesta.Error(w, http.StatusUnprocessableEntity, "cliente_invalido", "El cliente indicado no existe")
 		return
 	}
 	if errors.Is(err, dominio.ErrRutinaNoEncontrada) {
 		respuesta.Error(w, http.StatusNotFound, "no_encontrada", "Rutina no encontrada")
+		return
+	}
+	if errors.Is(err, dominio.ErrPermisoDenegado) {
+		respuesta.Error(w, http.StatusForbidden, "rol_no_permitido", "solo el rol entrenador puede hacer esto")
 		return
 	}
 	if err != nil {
@@ -246,7 +306,16 @@ func (m *Manejador) borrarRutina(w http.ResponseWriter, r *http.Request) {
 		respuesta.Error(w, http.StatusInternalServerError, "servicio_no_configurado", "No se pudo eliminar la rutina")
 		return
 	}
-	filas, err := m.ServicioRutinas.Eliminar(r.Context(), id)
+	actor, ok := actorDePeticion(r)
+	if !ok {
+		respuesta.Error(w, http.StatusUnauthorized, "sin_sesion", "se requiere una sesión válida")
+		return
+	}
+	filas, err := m.ServicioRutinas.Eliminar(r.Context(), actor, id)
+	if errors.Is(err, dominio.ErrPermisoDenegado) {
+		respuesta.Error(w, http.StatusForbidden, "rol_no_permitido", "solo el rol entrenador puede hacer esto")
+		return
+	}
 	if err != nil {
 		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo eliminar la rutina")
 		return

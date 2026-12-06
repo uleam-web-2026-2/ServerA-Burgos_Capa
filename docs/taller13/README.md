@@ -23,8 +23,10 @@
 - `go test ./...` y `go build ./...` pasan.
 
 Se conservan los permisos de GymCoach: el entrenador crea y asigna rutinas, y
-solo el cliente cambia su estado. No se modificó el contrato existente del
-Hito 2.
+solo el cliente cambia su estado. En la fase posterior de Hito 3, las cuentas
+demo se vincularon explícitamente a sus perfiles por ID y las operaciones se
+limitan a esos propietarios; ese cambio no altera los campos del contrato de
+creación del Hito 2.
 
 El trabajo de código y pruebas del punto 1 de Persona 1 se incluye en este
 commit. La línea base y las pruebas restantes se reasignan a Persona 2 según
@@ -35,18 +37,27 @@ punto 3 después del punto 2, en este equipo también lo realizará Persona 2.
 
 ### Punto 2 · ruta WebSocket autenticada
 
-- Implementar el adaptador de avisos y registrar `/ws` fuera del guardia que
-  exige `Authorization`.
-- Validar el token de la query antes de aceptar la conexión; responder 401 sin
-  token y 403 si el origen no está permitido. Usar el mismo origen de CORS:
-  `http://localhost:5173`.
-- Mantener canales separados por usuario, protegidos con mutex, y entregar el
-  aviso solo a su destinatario. Probar concurrencia, varias conexiones,
-  desconexión y entrega selectiva.
-- Guardar las pruebas reales en `prueba_websocket.txt` y las respuestas de
-  `curl` en `ws_sin_token.txt`, `ws_otro_origen.txt` y `ws_permitido.txt`.
-- Validar y publicar el commit del punto 2 para continuar con las pruebas del
-  punto 3 reasignado y el reto.
+**Implementación completada; evidencias manuales pendientes.**
+
+- [x] Se implementó el adaptador en
+  [`internal/notificaciones/websocket.go`](../../internal/notificaciones/websocket.go)
+  y se registró `/ws` fuera del guardia Bearer de las rutas HTTP.
+- [x] Se valida el token de sesión de la query antes de aceptar la conexión;
+  falta token/token inválido responde 401 y un origen distinto de
+  `http://localhost:5173` responde 403.
+- [x] Se mantienen varias conexiones por ID de usuario y cada aviso se
+  entrega únicamente a las conexiones del destinatario.
+- [x] Se evitan los timeouts de petición para la conexión WebSocket y se
+  redactan los tokens de query en los logs.
+- [x] Las pruebas automatizadas cubren errores de autenticación/origen,
+  entrega selectiva, varias conexiones, desconexión, concurrencia y timeout.
+  `go test ./...` y `go build ./...` pasan.
+- [ ] Guardar la salida real de pruebas en `prueba_websocket.txt` y las
+  respuestas reales en `ws_sin_token.txt`, `ws_otro_origen.txt` y
+  `ws_permitido.txt`.
+
+La ejecución de `go test -race` no está disponible en este entorno porque CGO
+está deshabilitado y no se encontró un compilador C.
 
 ### Línea base y punto 3 · trabajo reasignado a Persona 2
 

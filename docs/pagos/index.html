@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pagos de GymCoach</title>
+  <style>
+    :root { font: 16px/1.5 system-ui, sans-serif; color: #172033; background: #eef3f8; }
+    body { max-width: 760px; margin: 3rem auto; padding: 0 1rem; }
+    main { background: #fff; border: 1px solid #d5deea; border-radius: 12px; padding: 2rem; }
+    form { display: grid; gap: 1rem; }
+    label { display: grid; gap: .35rem; font-weight: 600; }
+    input, button { width: 100%; box-sizing: border-box; padding: .75rem; font: inherit; border-radius: 6px; }
+    input { border: 1px solid #aeb9ca; }
+    button { border: 0; background: #1858a8; color: #fff; cursor: pointer; }
+    pre { overflow: auto; min-height: 8rem; background: #111827; color: #e5edf7; padding: 1rem; border-radius: 8px; }
+    .nota { color: #526179; font-size: .92rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Solicitud de pago</h1>
+    <p class="nota">Demostración local. No introduce cobro real ni credenciales de pasarela.</p>
+    <form id="formulario">
+      <label>Dirección de GymCoach<input id="api" type="url" value="http://localhost:8080" required></label>
+      <label>Token Bearer<input id="token" autocomplete="off" required></label>
+      <label>Clave idempotente<input id="clave" value="demo-plan-mensual" required></label>
+      <label>Monto USD<input id="monto" type="number" min="0.01" step="0.01" value="25.00" required></label>
+      <label>Descripción<input id="descripcion" value="Plan mensual GymCoach" required></label>
+      <button type="submit">Registrar pago</button>
+    </form>
+    <h2>Respuesta</h2>
+    <pre id="respuesta" aria-live="polite">Sin solicitudes.</pre>
+  </main>
+  <script>
+    const formulario = document.querySelector("#formulario");
+    const respuesta = document.querySelector("#respuesta");
+    formulario.addEventListener("submit", async (evento) => {
+      evento.preventDefault();
+      const api = document.querySelector("#api").value.trim().replace(/\/+$/, "");
+      const clave = document.querySelector("#clave").value.trim();
+      const monto = Number(document.querySelector("#monto").value);
+      const descripcion = document.querySelector("#descripcion").value.trim();
+      const token = document.querySelector("#token").value.trim();
+      try {
+        const peticion = await fetch(`${api}/pagos`, {
+          method: "POST",
+          headers: {
+            "Authorization": `Bearer ${token}`,
+            "Content-Type": "application/json",
+            "Idempotency-Key": clave
+          },
+          body: JSON.stringify({ monto, moneda: "USD", descripcion })
+        });
+        const datos = await peticion.json();
+        respuesta.textContent = `${peticion.status} ${peticion.statusText}\n${JSON.stringify(datos, null, 2)}`;
+      } catch (error) {
+        respuesta.textContent = `Error: ${error.message}`;
+      }
+    });
+  </script>
+</body>
+</html>

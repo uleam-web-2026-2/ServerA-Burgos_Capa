@@ -8,7 +8,14 @@ import (
 var (
 	ErrRutinaNoEncontrada = errors.New("rutina no encontrada")
 	ErrClienteInvalido    = errors.New("cliente no encontrado")
+	ErrEntrenadorInvalido = errors.New("entrenador no encontrado")
+	ErrPermisoDenegado    = errors.New("permiso denegado")
 	ErrEstadoModificado   = errors.New("el estado de la rutina fue modificado")
+)
+
+const (
+	RolCliente    = "cliente"
+	RolEntrenador = "entrenador"
 )
 
 var EstadosValidos = map[string]bool{

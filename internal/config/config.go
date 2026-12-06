@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/joho/godotenv"
@@ -19,6 +20,13 @@ type Config struct {
 	ClaveFirma          string        // secreto: clave para firmar tokens
 	EjecutarMigraciones bool
 	MigracionSolo       bool
+	ProveedorIA         string
+	GeminiClave         string
+	GeminiModelo        string
+	GroqClave           string
+	GroqModelo          string
+	IATiempoEspera      time.Duration
+	IAIntentosUsuario   int
 }
 
 // Cargar lee .env si existe, después las variables del sistema.
@@ -53,5 +61,47 @@ func Cargar() (Config, error) {
 	c.TiempoEspera = time.Duration(n) * time.Second
 	c.EjecutarMigraciones = os.Getenv("EJECUTAR_MIGRACIONES") != "0"
 	c.MigracionSolo = os.Getenv("MIGRACION_SOLO") == "1"
+	c.ProveedorIA = strings.ToLower(strings.TrimSpace(os.Getenv("PROVEEDOR_IA")))
+	if c.ProveedorIA == "" {
+		c.ProveedorIA = "simulado"
+	}
+	switch c.ProveedorIA {
+	case "simulado", "gemini", "groq":
+	default:
+		return c, fmt.Errorf("PROVEEDOR_IA debe ser simulado, gemini o groq")
+	}
+	c.GeminiClave = os.Getenv("GEMINI_API_KEY")
+	c.GeminiModelo = os.Getenv("GEMINI_MODELO")
+	if c.GeminiModelo == "" {
+		c.GeminiModelo = "gemini-2.0-flash"
+	}
+	c.GroqClave = os.Getenv("GROQ_API_KEY")
+	c.GroqModelo = os.Getenv("GROQ_MODELO")
+	if c.GroqModelo == "" {
+		c.GroqModelo = "llama-3.1-8b-instant"
+	}
+	iaSegundos := os.Getenv("IA_TIEMPO_ESPERA_SEGUNDOS")
+	if iaSegundos == "" {
+		iaSegundos = "10"
+	}
+	nIA, err := strconv.Atoi(iaSegundos)
+	if err != nil || nIA <= 0 {
+		return c, fmt.Errorf("IA_TIEMPO_ESPERA_SEGUNDOS debe ser un entero mayor que cero")
+	}
+	c.IATiempoEspera = time.Duration(nIA) * time.Second
+	intentosIA := os.Getenv("IA_INTENTOS_POR_USUARIO")
+	if intentosIA == "" {
+		intentosIA = "10"
+	}
+	c.IAIntentosUsuario, err = strconv.Atoi(intentosIA)
+	if err != nil || c.IAIntentosUsuario <= 0 {
+		return c, fmt.Errorf("IA_INTENTOS_POR_USUARIO debe ser un entero mayor que cero")
+	}
+	if c.ProveedorIA == "gemini" && c.GeminiClave == "" {
+		return c, fmt.Errorf("falta GEMINI_API_KEY para PROVEEDOR_IA=gemini")
+	}
+	if c.ProveedorIA == "groq" && c.GroqClave == "" {
+		return c, fmt.Errorf("falta GROQ_API_KEY para PROVEEDOR_IA=groq")
+	}
 	return c, nil
 }

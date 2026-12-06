@@ -10,25 +10,29 @@ import (
 
 type repositorioEstadoPrueba struct {
 	rutina                dominio.Rutina
+	consultas             int
 	actualiza             int
 	filasAfectadas        int64
 	errorActualizar       error
 	forzarConflictoEstado bool
 }
 
-func (*repositorioEstadoPrueba) ListarRutinas(context.Context, string) ([]dominio.Rutina, error) {
+func (r *repositorioEstadoPrueba) ListarRutinasPropias(context.Context, dominio.Actor, string) ([]dominio.Rutina, error) {
+	r.consultas++
 	return nil, nil
 }
 
-func (*repositorioEstadoPrueba) CrearRutina(context.Context, *dominio.Rutina) error {
+func (r *repositorioEstadoPrueba) CrearRutinaPropia(context.Context, dominio.Actor, *dominio.Rutina) error {
+	r.consultas++
 	return nil
 }
 
-func (r *repositorioEstadoPrueba) ObtenerRutina(context.Context, uint) (dominio.Rutina, error) {
+func (r *repositorioEstadoPrueba) ObtenerRutinaPropia(context.Context, dominio.Actor, uint) (dominio.Rutina, error) {
+	r.consultas++
 	return r.rutina, nil
 }
 
-func (r *repositorioEstadoPrueba) ActualizarEstado(_ context.Context, _ uint, actual, nuevo string) (int64, error) {
+func (r *repositorioEstadoPrueba) ActualizarEstadoPropia(_ context.Context, _ dominio.Actor, _ uint, actual, nuevo string) (int64, error) {
 	r.actualiza++
 	if r.errorActualizar != nil {
 		return 0, r.errorActualizar
@@ -46,25 +50,23 @@ func (r *repositorioEstadoPrueba) ActualizarEstado(_ context.Context, _ uint, ac
 	return 1, nil
 }
 
-func (r *repositorioEstadoPrueba) ObtenerRutinaConCliente(context.Context, uint) (dominio.Rutina, error) {
-	return r.rutina, nil
-}
-
-func (*repositorioEstadoPrueba) ActualizarRutina(context.Context, uint, dominio.Rutina) (dominio.Rutina, error) {
+func (r *repositorioEstadoPrueba) ActualizarRutinaPropia(context.Context, dominio.Actor, uint, dominio.Rutina) (dominio.Rutina, error) {
+	r.consultas++
 	return dominio.Rutina{}, nil
 }
 
-func (*repositorioEstadoPrueba) EliminarRutina(context.Context, uint) (int64, error) {
+func (r *repositorioEstadoPrueba) EliminarRutinaPropia(context.Context, dominio.Actor, uint) (int64, error) {
+	r.consultas++
 	return 0, nil
 }
 
 type avisadorEstadoPrueba struct {
-	destinatario string
+	destinatario uint
 	avisos       []Aviso
 }
 
-func (a *avisadorEstadoPrueba) Enviar(quien string, aviso Aviso) {
-	a.destinatario = quien
+func (a *avisadorEstadoPrueba) Enviar(usuarioID uint, aviso Aviso) {
+	a.destinatario = usuarioID
 	a.avisos = append(a.avisos, aviso)
 }
 
@@ -78,7 +80,8 @@ func TestCambiarEstadoAvisaAlClienteDuenio(t *testing.T) {
 	avisador := &avisadorEstadoPrueba{}
 	servicio.AvisarCon(avisador)
 
-	_, err := servicio.Cambiar(context.Background(), 42, "completada")
+	actor := dominio.Actor{UsuarioID: 8, Rol: dominio.RolCliente}
+	_, err := servicio.Cambiar(context.Background(), actor, 42, "completada")
 	var prohibida *TransicionProhibidaError
 	if !errors.As(err, &prohibida) {
 		t.Fatalf("se esperaba transición prohibida; llegó %v", err)
@@ -90,15 +93,15 @@ func TestCambiarEstadoAvisaAlClienteDuenio(t *testing.T) {
 		t.Fatal("una transición prohibida no debe enviar avisos")
 	}
 
-	rutina, err := servicio.Cambiar(context.Background(), 42, "en_progreso")
+	rutina, err := servicio.Cambiar(context.Background(), actor, 42, "en_progreso")
 	if err != nil {
 		t.Fatalf("la transición válida falló: %v", err)
 	}
 	if rutina.Estado != "en_progreso" || repo.actualiza != 1 {
 		t.Fatalf("resultado inesperado: estado=%q escrituras=%d", rutina.Estado, repo.actualiza)
 	}
-	if avisador.destinatario != "Ana" || len(avisador.avisos) != 1 {
-		t.Fatalf("destinatario/avisos inesperados: %q, %d", avisador.destinatario, len(avisador.avisos))
+	if avisador.destinatario != actor.UsuarioID || len(avisador.avisos) != 1 {
+		t.Fatalf("destinatario/avisos inesperados: %d, %d", avisador.destinatario, len(avisador.avisos))
 	}
 	aviso := avisador.avisos[0]
 	if aviso.Tipo != "estado_cambiado" || aviso.ID != 42 || aviso.Estado != "en_progreso" {
@@ -110,7 +113,7 @@ func TestCambiarEstadoRechazaEstadoInvalidoAntesDeConsultar(t *testing.T) {
 	repo := &repositorioEstadoPrueba{}
 	servicio := NuevoServicioRutinas(repo)
 
-	_, err := servicio.Cambiar(context.Background(), 1, "pausada")
+	_, err := servicio.Cambiar(context.Background(), dominio.Actor{UsuarioID: 8, Rol: dominio.RolCliente}, 1, "pausada")
 	if !errors.Is(err, ErrEstadoInvalido) {
 		t.Fatalf("se esperaba ErrEstadoInvalido; llegó %v", err)
 	}
@@ -131,7 +134,7 @@ func TestCambiarEstadoNoAvisaSiNoSeActualizo(t *testing.T) {
 	avisador := &avisadorEstadoPrueba{}
 	servicio.AvisarCon(avisador)
 
-	_, err := servicio.Cambiar(context.Background(), 1, "en_progreso")
+	_, err := servicio.Cambiar(context.Background(), dominio.Actor{UsuarioID: 8, Rol: dominio.RolCliente}, 1, "en_progreso")
 	if !errors.Is(err, dominio.ErrEstadoModificado) {
 		t.Fatalf("se esperaba ErrEstadoModificado; llegó %v", err)
 	}
@@ -152,11 +155,37 @@ func TestCambiarEstadoNoAvisaSiFallaLaEscritura(t *testing.T) {
 	avisador := &avisadorEstadoPrueba{}
 	servicio.AvisarCon(avisador)
 
-	_, err := servicio.Cambiar(context.Background(), 1, "en_progreso")
+	_, err := servicio.Cambiar(context.Background(), dominio.Actor{UsuarioID: 8, Rol: dominio.RolCliente}, 1, "en_progreso")
 	if err == nil {
 		t.Fatal("se esperaba el error de escritura")
 	}
 	if len(avisador.avisos) != 0 {
 		t.Fatal("un fallo de escritura no debe enviar avisos")
+	}
+}
+
+func TestServicioRutinasRechazaRolIncorrectoAntesDelRepositorio(t *testing.T) {
+	repo := &repositorioEstadoPrueba{}
+	servicio := NuevoServicioRutinas(repo)
+
+	_, err := servicio.Cambiar(context.Background(), dominio.Actor{
+		UsuarioID: 8,
+		Rol:       dominio.RolEntrenador,
+	}, 42, "en_progreso")
+	if !errors.Is(err, dominio.ErrPermisoDenegado) {
+		t.Fatalf("se esperaba ErrPermisoDenegado; llegó %v", err)
+	}
+	if repo.consultas != 0 {
+		t.Fatalf("el servicio no debe consultar el repositorio para el rol incorrecto; consultas=%d", repo.consultas)
+	}
+
+	_, err = servicio.Obtener(context.Background(), dominio.Actor{
+		Rol: dominio.RolCliente,
+	}, 42)
+	if !errors.Is(err, dominio.ErrPermisoDenegado) {
+		t.Fatalf("se esperaba ErrPermisoDenegado para una sesión sin usuario; llegó %v", err)
+	}
+	if repo.consultas != 0 {
+		t.Fatalf("el servicio no debe consultar el repositorio sin un usuario autenticado; consultas=%d", repo.consultas)
 	}
 }

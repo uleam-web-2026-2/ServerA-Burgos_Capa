@@ -12,9 +12,9 @@ El MVP guarda un objetivo general como texto, pero no guarda diagnósticos, lesi
 
 La rutina empieza `pendiente`, pasa a `en_progreso` cuando el cliente inicia el plan y termina `completada` cuando finaliza el ciclo. Una rutina completada no se reinicia; el entrenador crea una nueva para conservar trazabilidad.
 
-## D4 Permisos frente a implementación
+## D4 Permisos frente a implementación en la entrega inicial
 
-El taller implementa tokens Bearer y autorización por rol en las rutas. La sesión todavía no está vinculada con un entrenador o cliente concreto: no se filtran registros por propietario. Por eso esta API sigue siendo de desarrollo y no debe recibir datos personales reales.
+La entrega inicial del Hito 2 implementaba tokens Bearer y autorización por rol en las rutas, pero todavía no vinculaba la sesión con un entrenador o cliente concreto. Esa limitación se cerró en Hito 3; ver la decisión de asociación por ID más abajo.
 
 ## Semana 7 · D1 · Qué nivel lleva cada ruta
 
@@ -231,3 +231,57 @@ roles. Si alguien consigue una inyección, aún podría leer, modificar o crear
 registros según los permisos concedidos y consumir secuencias. Las pruebas para
 confirmar esos límites siguen pendientes. El aislamiento no reemplaza
 validación, autorización por propietario ni tratamiento seguro de datos.
+
+## Hito 3 · Fase 1 · Asociación de cuentas y perfiles por ID
+
+Las cuentas autenticadas se vinculan a perfiles de entrenador o cliente mediante
+`usuario_id`, con índices únicos y claves foráneas que conservan el perfil al
+eliminar una cuenta (`ON DELETE SET NULL`). Los servicios de aplicación reciben
+el ID y rol de la sesión; las consultas y escrituras de clientes y rutinas se
+limitan al entrenador o cliente asociado. Un recurso de rutina ajeno se presenta
+como no encontrado.
+
+La siembra asocia `luis` con el entrenador demo; `ana`, `Daniela Vera` y
+`Luis Mera` con sus perfiles cliente. La rutina demo de Ana y su perfil se crean
+si faltan. La migración no reasigna perfiles ya asociados a otra cuenta o a otro
+entrenador y falla explícitamente ante esos conflictos. Las claves y los datos
+de cuentas siguen siendo solo para demostración.
+
+## Hito 3 · Fase 2 · Pagos desacoplados
+
+Se usa una clave idempotente como llave primaria de `pagos`. Solicitar un cobro
+abre una transacción que crea el pago pendiente y el mensaje `cobro_pedido`;
+una falla revierte ambos. La repetición del mismo pago reutiliza el registro y
+no publica otro mensaje. Una clave reutilizada con monto, moneda, descripción o
+usuario distintos responde conflicto.
+
+La API solo registra y consulta pagos; el cobro lo ejecuta un proceso
+`consumidor-pagos` separado. El proveedor real se mantendrá detrás de la
+interfaz `pagos.Proveedor`. El MVP usa un proveedor simulado que no mueve dinero
+ni recibe secretos de pasarela. Los mensajes fallidos se reintentan y pasan a
+`fallido` después de tres intentos.
+
+## Hito 3 · Fase 3 · Interpretación con IA
+
+La lógica de interpretación usa la interfaz `ia.Modelo`; HTTP conoce el
+contrato de entrada y salida, pero no la API concreta de Gemini ni Groq.
+`PROVEEDOR_IA` selecciona el adaptador al iniciar. El modo `simulado` permite
+desarrollar sin credenciales ni costos. Gemini y Groq requieren sus claves por
+variables de entorno y pueden usar modelos diferentes según configuración.
+
+Las solicitudes están limitadas por usuario y minuto. Los proveedores externos
+tienen timeout configurable; errores de conexión, timeout o respuestas
+temporales se traducen a `503`. El texto se limita a 4000 caracteres y no debe
+contener datos personales o médicos. Las claves no se incluyen en código,
+Dockerfiles, documentación ni evidencias.
+
+## Hito 3 · Fase 4 · Servidor MCP
+
+MCP usa JSON-RPC 2.0 en `POST /mcp`. El servidor expone exactamente cuatro
+herramientas de negocio: listar/crear clientes y listar/crear rutinas. No
+expone repositorios ni construye consultas SQL.
+
+Cada llamada requiere el mismo ID y rol que las rutas HTTP. El token puede ir
+en Bearer o en `?token=` para clientes que no permiten cabeceras; los logs
+continuarán usando la redacción central. Los argumentos pasan por validación y
+los errores de aplicación se traducen a códigos JSON-RPC negativos.

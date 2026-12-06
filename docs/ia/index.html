@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Interpretación con IA · GymCoach</title>
+  <style>
+    :root { font: 16px/1.5 system-ui, sans-serif; color: #172033; background: #eef3f8; }
+    body { max-width: 760px; margin: 3rem auto; padding: 0 1rem; }
+    main { background: #fff; border: 1px solid #d5deea; border-radius: 12px; padding: 2rem; }
+    form { display: grid; gap: 1rem; }
+    label { display: grid; gap: .35rem; font-weight: 600; }
+    input, textarea, button { width: 100%; box-sizing: border-box; padding: .75rem; font: inherit; border-radius: 6px; }
+    input, textarea { border: 1px solid #aeb9ca; }
+    textarea { min-height: 8rem; resize: vertical; }
+    button { border: 0; background: #1858a8; color: #fff; cursor: pointer; }
+    pre { overflow: auto; min-height: 8rem; background: #111827; color: #e5edf7; padding: 1rem; border-radius: 8px; }
+    .nota { color: #526179; font-size: .92rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Interpretación con IA</h1>
+    <p class="nota">El servidor selecciona el proveedor configurado. No envíes datos médicos ni personales.</p>
+    <form id="formulario">
+      <label>Dirección de GymCoach<input id="api" type="url" value="http://localhost:8080" required></label>
+      <label>Token Bearer<input id="token" autocomplete="off" required></label>
+      <label>Texto a interpretar<textarea id="texto" maxlength="4000" required>Necesito una rutina de fuerza para tres días esta semana.</textarea></label>
+      <button type="submit">Interpretar</button>
+    </form>
+    <h2>Respuesta</h2>
+    <pre id="respuesta" aria-live="polite">Sin solicitudes.</pre>
+  </main>
+  <script>
+    document.querySelector("#formulario").addEventListener("submit", async (evento) => {
+      evento.preventDefault();
+      const api = document.querySelector("#api").value.trim().replace(/\/+$/, "");
+      const token = document.querySelector("#token").value.trim();
+      const texto = document.querySelector("#texto").value.trim();
+      const salida = document.querySelector("#respuesta");
+      try {
+        const peticion = await fetch(`${api}/reservas/interpretar`, {
+          method: "POST",
+          headers: {
+            "Authorization": `Bearer ${token}`,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({ texto })
+        });
+        const datos = await peticion.json();
+        salida.textContent = `${peticion.status} ${peticion.statusText}\n${JSON.stringify(datos, null, 2)}`;
+      } catch (error) {
+        salida.textContent = `Error: ${error.message}`;
+      }
+    });
+  </script>
+</body>
+</html>

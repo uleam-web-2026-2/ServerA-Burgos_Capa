@@ -13,11 +13,11 @@ administra cambie su estado; copiar esa regla aquí rompería el 403 que ya se
 prueba para el entrenador.
 
 La rutina ya identifica a su cliente dueño con `Rutina.ClienteID` y la relación
-`Rutina.Cliente`. El servicio de aplicación usará el nombre de ese cliente como
-destinatario lógico del aviso; las cuentas de prueba de clientes deben usar el
-mismo nombre que el perfil. No se agrega otro campo de dueño ni se cambia el
-contrato de creación de rutinas. El adaptador de transporte debe usar la misma
-clave al registrar la conexión autenticada.
+`Rutina.Cliente`. Para avisos, el servicio de aplicación usa el ID de la cuenta
+vinculada al cliente; el adaptador de transporte registra conexiones por ese
+mismo ID. La asociación de perfiles con cuentas y la autorización por
+propietario se añadieron en la fase posterior de Hito 3; no cambian el contrato
+de creación de rutinas.
 
 ## Persona 1 · preparación y punto 1
 
@@ -59,18 +59,16 @@ reparto registrado en el `README.md`.
 
 ### Punto 2 · ruta WebSocket autenticada
 
-- Implementar el adaptador de transporte de avisos y registrar `/ws` en
-  `main.go`, fuera del middleware de sesión por cabecera.
-- Validar el token de sesión de la query antes de aceptar la conexión; rechazar
-  sin token con 401 y origen no autorizado con 403. El origen debe ser el mismo
-  `http://localhost:5173` de CORS.
-- Mantener canales por usuario con mutex, aceptar varias conexiones por
-  usuario y enviar cada aviso solo a la clave destinataria recibida del
-  servicio. No usar broadcast a todos ni confiar en `Origin` como autenticación.
-- Probar desconexión, concurrencia y entrega selectiva; documentar el resultado
-  de `go test` en `prueba_websocket.txt`.
-- Guardar salidas reales de `curl` en `ws_sin_token.txt`,
-  `ws_otro_origen.txt` y `ws_permitido.txt`; completar el commit del punto 2.
+- [x] Implementar el adaptador de transporte y registrar `/ws` en `main.go`,
+  fuera del guardia de sesión Bearer.
+- [x] Validar el token de query antes de aceptar la conexión y rechazar un
+  origen distinto de `http://localhost:5173`.
+- [x] Mantener conexiones separadas por usuario, entregar avisos solo al
+  destinatario y limpiar conexiones cerradas.
+- [x] Probar autenticación, origen, entrega selectiva, varias conexiones,
+  desconexión, concurrencia y resistencia al timeout HTTP.
+- [ ] Guardar las pruebas y respuestas reales en `prueba_websocket.txt`,
+  `ws_sin_token.txt`, `ws_otro_origen.txt` y `ws_permitido.txt`.
 
 ### Punto 3 · navegador y regresión reasignados
 

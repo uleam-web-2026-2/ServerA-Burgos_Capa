@@ -1,12 +1,17 @@
 package gymcoach
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/gymcoach/aplicacion"
+	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/gymcoach/dominio"
+	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/sesion"
 )
 
 func enrutadorDePrueba() http.Handler { return enrutadorCon(rolDePrueba) }
@@ -51,6 +56,53 @@ func TestIDNoNumericoResponde400(t *testing.T) {
 	enrutadorDePrueba().ServeHTTP(rec, req)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("se esperaba %d y llegó %d", http.StatusBadRequest, rec.Code)
+	}
+}
+
+type repositorioRutinasPermisoPrueba struct{}
+
+func (repositorioRutinasPermisoPrueba) ListarRutinasPropias(_ context.Context, _ dominio.Actor, _ string) ([]dominio.Rutina, error) {
+	return nil, nil
+}
+
+func (repositorioRutinasPermisoPrueba) CrearRutinaPropia(_ context.Context, _ dominio.Actor, _ *dominio.Rutina) error {
+	return nil
+}
+
+func (repositorioRutinasPermisoPrueba) ObtenerRutinaPropia(_ context.Context, _ dominio.Actor, _ uint) (dominio.Rutina, error) {
+	return dominio.Rutina{}, nil
+}
+
+func (repositorioRutinasPermisoPrueba) ActualizarRutinaPropia(_ context.Context, _ dominio.Actor, _ uint, _ dominio.Rutina) (dominio.Rutina, error) {
+	return dominio.Rutina{}, nil
+}
+
+func (repositorioRutinasPermisoPrueba) EliminarRutinaPropia(_ context.Context, _ dominio.Actor, _ uint) (int64, error) {
+	return 0, nil
+}
+
+func (repositorioRutinasPermisoPrueba) ActualizarEstadoPropia(_ context.Context, _ dominio.Actor, _ uint, _, _ string) (int64, error) {
+	return 0, nil
+}
+
+func TestVerRutinaResponde403ParaRolNoPermitido(t *testing.T) {
+	tokens := sesion.NuevosTokens("secreto-de-prueba")
+	token, err := tokens.Emitir(sesion.Usuario{ID: 9, Nombre: "prueba", Rol: "desconocido"})
+	if err != nil {
+		t.Fatalf("no se pudo emitir el token de prueba: %v", err)
+	}
+
+	r := chi.NewRouter()
+	servicio := aplicacion.NuevoServicioRutinas(repositorioRutinasPermisoPrueba{})
+	(&Manejador{ServicioRutinas: servicio}).Rutas(r, tokens)
+
+	req := httptest.NewRequest(http.MethodGet, "/rutinas/1", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("se esperaba 403 para el rol no permitido y llegó %d: %s", rec.Code, rec.Body.String())
 	}
 }
 

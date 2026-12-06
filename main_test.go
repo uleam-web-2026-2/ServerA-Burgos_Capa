@@ -64,6 +64,22 @@ func TestCORSOrigenPermitidoYPreflight(t *testing.T) {
 	})
 }
 
+func TestURIDeRegistroNoExponeTokenDeQuery(t *testing.T) {
+	for _, ruta := range []string{
+		"/ws?token=secreto-de-prueba&vista=avisos",
+		"/ws?TOKEN=secreto-mayusculas",
+	} {
+		req := httptest.NewRequest(http.MethodGet, ruta, nil)
+		uri := uriParaRegistro(req)
+		if strings.Contains(uri, "secreto-") {
+			t.Fatalf("el URI de registro expuso el token: %q", uri)
+		}
+		if !strings.Contains(uri, "%5Bredacted%5D") {
+			t.Fatalf("el URI no contiene una redacción: %q", uri)
+		}
+	}
+}
+
 func TestLimitadorLoginBloqueaSextoIntento(t *testing.T) {
 	r := chi.NewRouter()
 	r.Use(middleware.ClientIPFromRemoteAddr)

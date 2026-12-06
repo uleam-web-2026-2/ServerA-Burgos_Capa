@@ -36,7 +36,12 @@ func (m *Manejador) cambiarEstado(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rutina, err := m.ServicioRutinas.Cambiar(r.Context(), id, pedido.Estado)
+	actor, ok := actorDePeticion(r)
+	if !ok {
+		respuesta.Error(w, http.StatusUnauthorized, "sin_sesion", "se requiere una sesión válida")
+		return
+	}
+	rutina, err := m.ServicioRutinas.Cambiar(r.Context(), actor, id, pedido.Estado)
 	var transicionProhibida *aplicacion.TransicionProhibidaError
 	switch {
 	case errors.Is(err, dominio.ErrRutinaNoEncontrada):
@@ -53,6 +58,10 @@ func (m *Manejador) cambiarEstado(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, aplicacion.ErrEstadoInvalido):
 		respuesta.Error(w, http.StatusUnprocessableEntity, "estado_invalido",
 			"estado no permitido: "+pedido.Estado)
+		return
+	case errors.Is(err, dominio.ErrPermisoDenegado):
+		respuesta.Error(w, http.StatusForbidden, "rol_no_permitido",
+			"solo el rol cliente puede hacer esto")
 		return
 	case err != nil:
 		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo cambiar el estado de la rutina")

@@ -56,7 +56,10 @@ services:
         GRANT SELECT ON TABLE entrenadores, usuarios TO gymcoach_api;
         GRANT SELECT, INSERT ON TABLE clientes TO gymcoach_api;
         GRANT SELECT, INSERT, UPDATE ON TABLE rutinas TO gymcoach_api;
+        GRANT SELECT, INSERT, UPDATE ON TABLE pagos TO gymcoach_api;
+        GRANT SELECT, INSERT, UPDATE ON TABLE cola_mensajes TO gymcoach_api;
         GRANT USAGE ON SEQUENCE clientes_id_seq, rutinas_id_seq TO gymcoach_api;
+        GRANT USAGE ON SEQUENCE cola_mensajes_id_seq TO gymcoach_api;
         SQL
     restart: "no"
 
@@ -74,8 +77,28 @@ services:
       PUERTO: ${PUERTO:-8080}
       TIEMPO_ESPERA_SEGUNDOS: ${TIEMPO_ESPERA_SEGUNDOS:-5}
       EJECUTAR_MIGRACIONES: "0"
+      PROVEEDOR_IA: ${PROVEEDOR_IA:-simulado}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODELO: ${GEMINI_MODELO:-gemini-2.0-flash}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODELO: ${GROQ_MODELO:-llama-3.1-8b-instant}
+      IA_TIEMPO_ESPERA_SEGUNDOS: ${IA_TIEMPO_ESPERA_SEGUNDOS:-10}
+      IA_INTENTOS_POR_USUARIO: ${IA_INTENTOS_POR_USUARIO:-10}
     ports:
       - "${PUERTO:-8080}:${PUERTO:-8080}"
+
+  consumidor-pagos:
+    build:
+      context: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+      permisos-api:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_URL: postgres://gymcoach_api:${API_DB_PASSWORD:?Configure API_DB_PASSWORD in .env.compose}@postgres:5432/${POSTGRES_DB}?sslmode=disable
+    entrypoint: ["/consumidor-pagos"]
+    restart: unless-stopped
 
 volumes:
   postgres_data:

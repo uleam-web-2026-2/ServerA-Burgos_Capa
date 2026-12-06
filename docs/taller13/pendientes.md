@@ -18,6 +18,10 @@ válida, sin copiar valores secretos a los archivos del taller.
 
 **Responsable: Persona 2, por acuerdo de la pareja.**
 
-La página de dos ventanas está preparada, pero la ruta `/ws` todavía no existe
-en esta rama. Persona 2 debe integrar y probar el punto 2 antes de hacer la
-prueba visual, tomar la captura o registrar `logs_avisos.txt`.
+La ruta `/ws` ya está implementada y sus pruebas automatizadas pasan. La página
+de dos ventanas sigue preparada; faltan las pruebas manuales con dos cuentas,
+la captura `aviso_navegador.png` y `logs_avisos.txt` sin tokens.
+
+Antes de ejecutar la demostración, confirmar que PostgreSQL esté disponible y
+que la configuración local sea válida. No se deben registrar intentos fallidos
+como respuestas de la API ni copiar secretos a las evidencias.

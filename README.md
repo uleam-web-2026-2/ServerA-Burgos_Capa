@@ -63,16 +63,16 @@ Todas las respuestas JSON correctas usan la envoltura `ok` y `datos`; los errore
 | Método y ruta | Función |
 | --- | --- |
 | `POST /login` | Público. Recibe `usuario` y `clave`; entrega un token Bearer. |
-| `GET /clientes` | Solo entrenador. Lista clientes con entrenador y rutinas; admite filtro `?estado=`. |
-| `POST /clientes` | Solo entrenador. Crea un cliente asociado a un entrenador existente. |
-| `GET /rutinas` | Solo entrenador. Lista rutinas con su cliente; admite filtro `?estado=`. |
-| `POST /rutinas` | Solo entrenador. Crea una rutina en estado `pendiente`. |
-| `GET /rutinas/{id}` | Requiere sesión. Consulta una rutina y su cliente. |
-| `PUT /rutinas/{id}` | Solo entrenador. Actualiza datos de la rutina; no cambia el estado. |
-| `PATCH /rutinas/{id}` | Solo cliente. Cambia el estado siguiendo la máquina de estados; transición inválida responde 422. |
-| `DELETE /rutinas/{id}` | Solo entrenador. Elimina lógicamente una rutina. |
+| `GET /clientes` | Solo entrenador. Lista sus clientes con entrenador y rutinas; admite filtro `?estado=`. |
+| `POST /clientes` | Solo entrenador. Crea un cliente bajo su propio perfil de entrenador. |
+| `GET /rutinas` | Solo entrenador. Lista rutinas de sus clientes; admite filtro `?estado=`. |
+| `POST /rutinas` | Solo entrenador. Crea una rutina para uno de sus clientes en estado `pendiente`. |
+| `GET /rutinas/{id}` | Requiere sesión vinculada al cliente dueño o a su entrenador. |
+| `PUT /rutinas/{id}` | Solo el entrenador propietario. Actualiza datos de la rutina; no cambia el estado. |
+| `PATCH /rutinas/{id}` | Solo el cliente propietario. Cambia el estado siguiendo la máquina de estados; transición inválida responde 422. |
+| `DELETE /rutinas/{id}` | Solo el entrenador propietario. Elimina lógicamente una rutina. |
 
-La secuencia permitida es `pendiente → en_progreso → completada`. Para probar el login localmente, se crean los usuarios ficticios `ana` / `ana-2026` (cliente) y `luis` / `luis-2026` (entrenador). La autorización comprueba el rol, pero todavía no vincula cada usuario con sus propios registros; no publique la API ni la use con datos personales reales.
+La secuencia permitida es `pendiente → en_progreso → completada`. Para probar el login localmente, se crean los usuarios ficticios `ana` / `ana-2026` (cliente) y `luis` / `luis-2026` (entrenador); sus cuentas se vinculan a perfiles demo por ID. Los servicios filtran por propietario y no revelan rutinas de otras cuentas. La aplicación sigue siendo un MVP con usuarios demo; antes de manejar datos personales reales se requieren controles y procesos de producción adicionales.
 
 Las respuestas de rutinas y clientes usan DTOs de la API, no serializan los
 modelos completos de GORM ni incluyen sus marcas de tiempo internas. La ruta
@@ -131,6 +131,20 @@ Las credenciales `ana` / `ana-2026` y `luis` / `luis-2026` son ficticias y solo 
 - [Contrato OpenAPI](docs/openapi.yaml), validado con Redocly CLI 1.34.24.
 
 La guía de `docs/hito2_bruno/` explica cómo preparar los tokens, crear una rutina nueva y guardar su id en `rutina_id`. La secuencia de demostración usa Ana para probar el permiso por rol y el cambio de estado. No reemplaces las capturas por ejemplos: guarda respuestas reales de tu servidor y la salida real de `go test ./...`.
+
+## Hito 3
+
+- [Plan de trabajo y seguimiento](docs/hito3_seguimiento.md): fases de Pagos,
+  IA, MCP y despliegue; incluye estado inicial, dependencias y criterios de
+  verificación.
+- [Interfaz local de pagos](docs/pagos/index.html): solicitud demostrativa con
+  clave idempotente y token Bearer.
+- [Contrato de pagos](docs/pagos.md): cola transaccional, estados, reintentos
+  y separación del consumidor.
+- [Interpretación con IA](docs/ia.md): proveedores desacoplados, privacidad,
+  timeout y límite por usuario.
+- [Interfaz local de IA](docs/ia/index.html): demostración mínima sin datos reales.
+- [Servidor MCP](docs/mcp.md): transporte JSON-RPC y cuatro herramientas seguras.
 
 ## Estructura
 

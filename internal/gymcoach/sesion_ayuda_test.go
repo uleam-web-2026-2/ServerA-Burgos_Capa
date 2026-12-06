@@ -22,7 +22,7 @@ var tokensDePrueba = sesion.NuevosTokens("secreto-solo-de-las-pruebas")
 // ese rol. Con "" entran sin token.
 func enrutadorCon(rol string) http.Handler {
 	r := chi.NewRouter()
-	(&Manejador{DB: nil}).Rutas(r, tokensDePrueba) // el mismo Rutas de main.go
+	(&Manejador{}).Rutas(r, tokensDePrueba) // el mismo Rutas de main.go
 	if rol == "" {
 		return r
 	}

@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: GymCoach API
   version: 1.0.0
-  description: API de GymCoach para gestionar clientes y rutinas. Las rutas protegidas requieren un token Bearer obtenido en POST /login; los permisos se aplican por rol.
+  description: API de GymCoach para gestionar clientes y rutinas. Las rutas protegidas requieren un token Bearer obtenido en POST /login; se aplican permisos por rol y propiedad, y los recursos de otras cuentas no se exponen.
 servers:
   - url: http://localhost:8080
 security:
@@ -11,7 +11,7 @@ paths:
   /clientes:
     get:
       operationId: listarClientes
-      summary: Lista clientes con entrenador y rutinas
+      summary: Lista los clientes del entrenador autenticado
       parameters:
         - name: estado
           in: query
@@ -20,7 +20,7 @@ paths:
             $ref: "#/components/schemas/EstadoRutina"
       responses:
         "200":
-          description: Lista de clientes y relaciones cargadas
+          description: Clientes asignados al perfil vinculado con la cuenta autenticada
           content:
             application/json:
               schema:
@@ -43,7 +43,7 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
     post:
       operationId: crearCliente
-      summary: Crea un cliente para un entrenador existente
+      summary: Crea un cliente para el entrenador autenticado
       requestBody:
         required: true
         content:
@@ -68,7 +68,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "422":
-          description: Datos incompletos, entrenador inexistente o correo duplicado
+          description: Datos incompletos, entrenador no disponible para la cuenta autenticada o correo duplicado
           content:
             application/json:
               schema:
@@ -82,7 +82,7 @@ paths:
   /rutinas:
     get:
       operationId: listarRutinas
-      summary: Lista rutinas con su cliente
+      summary: Lista las rutinas de los clientes del entrenador autenticado
       parameters:
         - name: estado
           in: query
@@ -91,7 +91,7 @@ paths:
             $ref: "#/components/schemas/EstadoRutina"
       responses:
         "200":
-          description: Lista de rutinas
+          description: Rutinas asociadas a clientes del entrenador autenticado
           content:
             application/json:
               schema:
@@ -114,7 +114,7 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
     post:
       operationId: crearRutina
-      summary: Crea una rutina en estado pendiente
+      summary: Crea una rutina para un cliente propio en estado pendiente
       requestBody:
         required: true
         content:
@@ -139,7 +139,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "422":
-          description: Datos inválidos o cliente inexistente
+          description: Datos inválidos o cliente no disponible para el entrenador autenticado
           content:
             application/json:
               schema:
@@ -155,7 +155,8 @@ paths:
       - $ref: "#/components/parameters/ID"
     get:
       operationId: verRutina
-      summary: Consulta una rutina y su cliente
+      summary: Consulta una rutina propia y su cliente
+      description: El cliente dueño o el entrenador de ese cliente pueden consultar la rutina.
       responses:
         "200":
           description: Rutina encontrada
@@ -165,6 +166,8 @@ paths:
                 $ref: "#/components/schemas/RespuestaRutina"
         "401":
           $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
         "400":
           description: ID no válido
           content:
@@ -186,7 +189,7 @@ paths:
     patch:
       operationId: cambiarEstadoRutina
       summary: Cambia el estado de una rutina
-      description: Solo el cliente puede iniciar o completar su rutina. Una transición no permitida responde 422.
+      description: Solo la cuenta vinculada al cliente dueño puede iniciar o completar su rutina. Una transición no permitida responde 422.
       requestBody:
         required: true
         content:
@@ -237,7 +240,7 @@ paths:
     put:
       operationId: actualizarRutina
       summary: Actualiza los datos de una rutina sin cambiar su estado
-      description: Requiere título, descripción, días por semana y cliente. Para cambiar el estado use PATCH.
+      description: Solo el entrenador propietario puede actualizarla. Requiere título, descripción, días por semana y un cliente propio. Para cambiar el estado use PATCH.
       requestBody:
         required: true
         content:
@@ -281,7 +284,7 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
     delete:
       operationId: borrarRutina
-      summary: Elimina lógicamente una rutina
+      summary: Elimina lógicamente una rutina propia
       responses:
         "200":
           description: Rutina eliminada
@@ -347,6 +350,280 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /pagos:
+    get:
+      operationId: listarPagos
+      summary: Lista los pagos del entrenador autenticado
+      responses:
+        "200":
+          description: Lista de pagos
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaListaPagos"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "500":
+          description: Error interno
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      operationId: solicitarPago
+      summary: Registra un pago y publica cobro_pedido de forma transaccional
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+            minLength: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SolicitudPago"
+      responses:
+        "202":
+          description: Pago nuevo registrado y cobro pendiente
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaPago"
+        "200":
+          description: La clave ya fue usada y el mismo pago se devuelve sin duplicarlo
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaPago"
+        "400":
+          description: JSON inválido
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "409":
+          description: La clave se reutilizó con datos distintos
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Monto, moneda, descripción o clave inválida
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Error interno
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /pagos/cobrar:
+    post:
+      operationId: solicitarPagoAlias
+      summary: Alias compatible con el contrato cobro_pedido
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+            minLength: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SolicitudPago"
+      responses:
+        "202":
+          description: Pago nuevo registrado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaPago"
+        "200":
+          description: Pago existente devuelto sin duplicarlo
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaPago"
+        "400":
+          description: JSON inválido
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "409":
+          description: Clave conflictiva
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Datos inválidos
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Error interno
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /pagos/{clave}:
+    parameters:
+      - name: clave
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+    get:
+      operationId: obtenerPago
+      summary: Consulta un pago propio por clave idempotente
+      responses:
+        "200":
+          description: Pago encontrado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaPago"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          description: Pago no encontrado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Error interno
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /reservas/interpretar:
+    post:
+      operationId: interpretarReserva
+      summary: Interpreta texto de reserva o rutina mediante IA
+      description: Requiere sesión autenticada. El límite es por usuario y el proveedor puede ser simulado, Gemini o Groq.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SolicitudIA"
+      responses:
+        "200":
+          description: Texto interpretado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaIA"
+        "400":
+          description: JSON inválido
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "422":
+          description: Texto vacío o superior al límite
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Se alcanzó el límite por usuario
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: El proveedor no está disponible o no está configurado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: Error de respuesta del proveedor
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /mcp:
+    get:
+      operationId: estadoMCP
+      summary: Devuelve información básica del servidor MCP
+      security: []
+      responses:
+        "200":
+          description: Estado del transporte MCP
+          content:
+            application/json:
+              schema:
+                type: object
+    post:
+      operationId: llamarMCP
+      summary: Ejecuta JSON-RPC 2.0 y las herramientas MCP
+      security: []
+      parameters:
+        - name: token
+          in: query
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [jsonrpc, method]
+              properties:
+                jsonrpc:
+                  type: string
+                  enum: ["2.0"]
+                id:
+                  oneOf:
+                    - type: string
+                    - type: integer
+                method:
+                  type: string
+                params:
+                  type: object
+      responses:
+        "200":
+          description: Respuesta JSON-RPC
+          content:
+            application/json:
+              schema:
+                type: object
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "500":
+          $ref: "#/components/schemas/ErrorResponse"
 components:
   securitySchemes:
     BearerAuth:
@@ -375,6 +652,35 @@ components:
         type: integer
         minimum: 1
   schemas:
+    SolicitudIA:
+      type: object
+      additionalProperties: false
+      required: [texto]
+      properties:
+        texto:
+          type: string
+          minLength: 1
+          maxLength: 4000
+        consulta:
+          type: string
+          minLength: 1
+          maxLength: 4000
+    RespuestaIA:
+      type: object
+      required: [ok, datos]
+      properties:
+        ok:
+          type: boolean
+          const: true
+        datos:
+          type: object
+          required: [proveedor, interpretacion]
+          properties:
+            proveedor:
+              type: string
+              enum: [simulado, gemini, groq]
+            interpretacion:
+              type: string
     EstadoRutina:
       type: string
       enum: [pendiente, en_progreso, completada]
@@ -401,6 +707,71 @@ components:
           properties:
             token:
               type: string
+    SolicitudPago:
+      type: object
+      additionalProperties: false
+      required: [monto, moneda, descripcion]
+      properties:
+        clave_idempotente:
+          type: string
+          minLength: 1
+        monto:
+          type: number
+          exclusiveMinimum: 0
+        monto_cents:
+          type: integer
+          exclusiveMinimum: 0
+        monto_usd:
+          type: number
+          exclusiveMinimum: 0
+        moneda:
+          type: string
+          enum: [USD]
+        descripcion:
+          type: string
+          minLength: 1
+    Pago:
+      type: object
+      required: [clave_idempotente, usuario_id, monto_cents, moneda, descripcion, estado]
+      properties:
+        clave_idempotente:
+          type: string
+        usuario_id:
+          type: integer
+          minimum: 1
+        monto_cents:
+          type: integer
+          minimum: 1
+        moneda:
+          type: string
+          enum: [USD]
+        descripcion:
+          type: string
+        estado:
+          type: string
+          enum: [pendiente, procesando, pagado, fallido]
+        error:
+          type: string
+    RespuestaPago:
+      type: object
+      required: [ok, datos]
+      properties:
+        ok:
+          type: boolean
+          const: true
+        datos:
+          $ref: "#/components/schemas/Pago"
+    RespuestaListaPagos:
+      type: object
+      required: [ok, datos]
+      properties:
+        ok:
+          type: boolean
+          const: true
+        datos:
+          type: array
+          items:
+            $ref: "#/components/schemas/Pago"
     CambioEstadoRutina:
       type: object
       additionalProperties: false

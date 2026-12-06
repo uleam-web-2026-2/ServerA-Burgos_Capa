@@ -20,13 +20,12 @@ func (e *TransicionProhibidaError) Error() string {
 }
 
 type RepositorioRutinas interface {
-	ListarRutinas(context.Context, string) ([]dominio.Rutina, error)
-	CrearRutina(context.Context, *dominio.Rutina) error
-	ObtenerRutina(context.Context, uint) (dominio.Rutina, error)
-	ObtenerRutinaConCliente(context.Context, uint) (dominio.Rutina, error)
-	ActualizarRutina(context.Context, uint, dominio.Rutina) (dominio.Rutina, error)
-	EliminarRutina(context.Context, uint) (int64, error)
-	ActualizarEstado(context.Context, uint, string, string) (int64, error)
+	ListarRutinasPropias(context.Context, dominio.Actor, string) ([]dominio.Rutina, error)
+	CrearRutinaPropia(context.Context, dominio.Actor, *dominio.Rutina) error
+	ObtenerRutinaPropia(context.Context, dominio.Actor, uint) (dominio.Rutina, error)
+	ActualizarRutinaPropia(context.Context, dominio.Actor, uint, dominio.Rutina) (dominio.Rutina, error)
+	EliminarRutinaPropia(context.Context, dominio.Actor, uint) (int64, error)
+	ActualizarEstadoPropia(context.Context, dominio.Actor, uint, string, string) (int64, error)
 }
 
 type Aviso struct {
@@ -36,7 +35,7 @@ type Aviso struct {
 }
 
 type Avisador interface {
-	Enviar(quien string, aviso Aviso)
+	Enviar(usuarioID uint, aviso Aviso)
 }
 
 type ServicioRutinas struct {
@@ -52,8 +51,11 @@ func (s *ServicioRutinas) AvisarCon(avisador Avisador) {
 	s.avisador = avisador
 }
 
-func (s *ServicioRutinas) Listar(ctx context.Context, estado string) ([]RutinaSalida, error) {
-	rutinas, err := s.repositorio.ListarRutinas(ctx, estado)
+func (s *ServicioRutinas) Listar(ctx context.Context, actor dominio.Actor, estado string) ([]RutinaSalida, error) {
+	if !actorValido(actor, dominio.RolEntrenador) {
+		return nil, dominio.ErrPermisoDenegado
+	}
+	rutinas, err := s.repositorio.ListarRutinasPropias(ctx, actor, estado)
 	if err != nil {
 		return nil, err
 	}
@@ -64,42 +66,57 @@ func (s *ServicioRutinas) Listar(ctx context.Context, estado string) ([]RutinaSa
 	return respuesta, nil
 }
 
-func (s *ServicioRutinas) Crear(ctx context.Context, entrada RutinaEntrada) (RutinaSalida, error) {
+func (s *ServicioRutinas) Crear(ctx context.Context, actor dominio.Actor, entrada RutinaEntrada) (RutinaSalida, error) {
+	if !actorValido(actor, dominio.RolEntrenador) {
+		return RutinaSalida{}, dominio.ErrPermisoDenegado
+	}
 	rutina := entrada.AModelo()
 	rutina.Estado = "pendiente"
-	if err := s.repositorio.CrearRutina(ctx, &rutina); err != nil {
+	if err := s.repositorio.CrearRutinaPropia(ctx, actor, &rutina); err != nil {
 		return RutinaSalida{}, err
 	}
 	return RutinaSalidaDesdeDominio(rutina), nil
 }
 
-func (s *ServicioRutinas) Obtener(ctx context.Context, id uint) (RutinaSalida, error) {
-	rutina, err := s.repositorio.ObtenerRutinaConCliente(ctx, id)
+func (s *ServicioRutinas) Obtener(ctx context.Context, actor dominio.Actor, id uint) (RutinaSalida, error) {
+	if !actorValido(actor, dominio.RolCliente, dominio.RolEntrenador) {
+		return RutinaSalida{}, dominio.ErrPermisoDenegado
+	}
+	rutina, err := s.repositorio.ObtenerRutinaPropia(ctx, actor, id)
 	if err != nil {
 		return RutinaSalida{}, err
 	}
 	return RutinaSalidaDesdeDominio(rutina), nil
 }
 
-func (s *ServicioRutinas) Actualizar(ctx context.Context, id uint, entrada RutinaActualizacion) (RutinaSalida, error) {
+func (s *ServicioRutinas) Actualizar(ctx context.Context, actor dominio.Actor, id uint, entrada RutinaActualizacion) (RutinaSalida, error) {
+	if !actorValido(actor, dominio.RolEntrenador) {
+		return RutinaSalida{}, dominio.ErrPermisoDenegado
+	}
 	cambios := entrada.AModelo()
-	rutina, err := s.repositorio.ActualizarRutina(ctx, id, cambios)
+	rutina, err := s.repositorio.ActualizarRutinaPropia(ctx, actor, id, cambios)
 	if err != nil {
 		return RutinaSalida{}, err
 	}
 	return RutinaSalidaDesdeDominio(rutina), nil
 }
 
-func (s *ServicioRutinas) Eliminar(ctx context.Context, id uint) (int64, error) {
-	return s.repositorio.EliminarRutina(ctx, id)
+func (s *ServicioRutinas) Eliminar(ctx context.Context, actor dominio.Actor, id uint) (int64, error) {
+	if !actorValido(actor, dominio.RolEntrenador) {
+		return 0, dominio.ErrPermisoDenegado
+	}
+	return s.repositorio.EliminarRutinaPropia(ctx, actor, id)
 }
 
-func (s *ServicioRutinas) Cambiar(ctx context.Context, id uint, nuevoEstado string) (RutinaSalida, error) {
+func (s *ServicioRutinas) Cambiar(ctx context.Context, actor dominio.Actor, id uint, nuevoEstado string) (RutinaSalida, error) {
+	if !actorValido(actor, dominio.RolCliente) {
+		return RutinaSalida{}, dominio.ErrPermisoDenegado
+	}
 	if !dominio.EstadoValido(nuevoEstado) {
 		return RutinaSalida{}, ErrEstadoInvalido
 	}
 
-	rutina, err := s.repositorio.ObtenerRutinaConCliente(ctx, id)
+	rutina, err := s.repositorio.ObtenerRutinaPropia(ctx, actor, id)
 	if err != nil {
 		return RutinaSalida{}, err
 	}
@@ -107,7 +124,7 @@ func (s *ServicioRutinas) Cambiar(ctx context.Context, id uint, nuevoEstado stri
 		return RutinaSalida{}, &TransicionProhibidaError{De: rutina.Estado, A: nuevoEstado}
 	}
 
-	filas, err := s.repositorio.ActualizarEstado(ctx, id, rutina.Estado, nuevoEstado)
+	filas, err := s.repositorio.ActualizarEstadoPropia(ctx, actor, id, rutina.Estado, nuevoEstado)
 	if err != nil {
 		return RutinaSalida{}, err
 	}
@@ -116,16 +133,28 @@ func (s *ServicioRutinas) Cambiar(ctx context.Context, id uint, nuevoEstado stri
 	}
 
 	if s.avisador != nil {
-		s.avisador.Enviar(rutina.Cliente.Nombre, Aviso{
+		s.avisador.Enviar(actor.UsuarioID, Aviso{
 			Tipo:   "estado_cambiado",
 			ID:     id,
 			Estado: nuevoEstado,
 		})
 	}
 
-	actualizada, err := s.repositorio.ObtenerRutinaConCliente(ctx, id)
+	actualizada, err := s.repositorio.ObtenerRutinaPropia(ctx, actor, id)
 	if err != nil {
 		return RutinaSalida{}, err
 	}
 	return RutinaSalidaDesdeDominio(actualizada), nil
+}
+
+func actorValido(actor dominio.Actor, roles ...string) bool {
+	if actor.UsuarioID == 0 {
+		return false
+	}
+	for _, rol := range roles {
+		if actor.Rol == rol {
+			return true
+		}
+	}
+	return false
 }
