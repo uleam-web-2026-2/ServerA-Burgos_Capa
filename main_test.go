@@ -13,7 +13,7 @@ import (
 
 func TestCORSOrigenPermitidoYPreflight(t *testing.T) {
 	r := chi.NewRouter()
-	r.Use(configurarCORS())
+	r.Use(configurarCORS("http://localhost:5173"))
 	r.Post("/login", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})

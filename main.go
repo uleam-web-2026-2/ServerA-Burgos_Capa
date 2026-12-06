@@ -1,10 +1,13 @@
 package main
 
 import (
+	"context"
 	"fmt"
-	"log"
+	"log/slog"
+	"net"
 	"net/http"
-	"net/url"
+	"net/netip"
+	"os"
 	"strings"
 	"time"
 
@@ -12,103 +15,141 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
 	"github.com/go-chi/httprate"
+	"github.com/redis/go-redis/v9"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
 	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/config"
 	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/gymcoach"
 	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/gymcoach/aplicacion"
+	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/gymcoach/dominio"
 	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/gymcoach/repositorio"
 	consultassqlc "github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/gymcoach/repositorio/sqlc"
 	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/ia"
 	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/mcp"
-	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/notificaciones"
-	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/pagos"
+	appmiddleware "github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/middleware"
 	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/sesion"
+	sesionrepo "github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/sesion/repositorio"
 )
 
-const origenFrontend = "http://localhost:5173"
-
 func main() {
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
+
 	cfg, err := config.Cargar()
 	if err != nil {
-		log.Fatal("configuración: ", err)
+		slog.Error("error_configuracion", "detalle", err.Error())
+		os.Exit(1)
 	}
 
 	db, err := gorm.Open(postgres.Open(cfg.DatabaseURL), &gorm.Config{})
 	if err != nil {
-		log.Fatal("no se pudo conectar: ", err)
+		slog.Error("error_conexion_base", "detalle", err.Error())
+		os.Exit(1)
 	}
 	sqlDB, err := db.DB()
 	if err != nil {
-		log.Fatal("no se pudo acceder a la conexión SQL: ", err)
+		slog.Error("error_conexion_sql", "detalle", err.Error())
+		os.Exit(1)
 	}
 
 	if cfg.EjecutarMigraciones {
-		if err := ejecutarMigraciones(db); err != nil {
-			log.Fatal(err)
+		if err := ejecutarMigraciones(db, cfg.CargarDatosDemo); err != nil {
+			slog.Error("error_migraciones", "detalle", err.Error())
+			os.Exit(1)
 		}
 	}
 	if cfg.MigracionSolo {
 		if err := sqlDB.Close(); err != nil {
-			log.Fatal("no se pudo cerrar la conexión de migración: ", err)
+			slog.Error("error_cierre_base", "detalle", err.Error())
+			os.Exit(1)
 		}
-		log.Println("migración y siembra completadas")
+		slog.Info("migracion_completada", "resultado", "ok")
 		return
 	}
 
+	redisOptions, err := redis.ParseURL(cfg.RedisURL)
+	if err != nil {
+		slog.Error("error_configuracion_redis", "detalle", err.Error())
+		os.Exit(1)
+	}
+	redisClient := redis.NewClient(redisOptions)
+	defer redisClient.Close()
+	colaPagos := &repositorio.ColaRedis{Cliente: redisClient}
+	servicioPagos := aplicacion.NuevoServicioPagos(
+		&repositorio.OrdenesPago{DB: db},
+		colaPagos,
+		&repositorio.Registro{DB: db},
+	)
+	go colaPagos.EscucharResultados(context.Background(), servicioPagos.ProcesarResultado)
+	go func() {
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for range ticker.C {
+			if err := servicioPagos.ProcesarVencimientos(context.Background(), time.Now().UTC()); err != nil {
+				slog.Error("pago_vencimiento_error", "detalle", err.Error())
+			}
+		}
+	}()
+
 	r := chi.NewRouter()
-	r.Use(configurarCORS())
+	r.Use(configurarCORS(cfg.OrigenFront))
 	r.Use(middleware.ClientIPFromRemoteAddr)
-	r.Use(middleware.RequestLogger(formateadorSeguro{}))
-	r.Use(middleware.Recoverer)
-	r.Use(timeoutExceptoWebSocket(cfg.TiempoEspera))
+	r.Use(appmiddleware.Registro)
+	r.Use(appmiddleware.Recuperacion)
+	r.Get("/salud", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"ok":true,"datos":{"estado":"vivo"}}`))
+	})
 
 	tokens := sesion.NuevosTokens(cfg.ClaveFirma)
-	login := &sesion.Manejador{DB: db, Tokens: tokens}
-	r.With(limitadorLogin()).Post("/login", login.Login) // pública: limitada a 5 intentos por IP y minuto
+	login := &sesion.Manejador{
+		Repositorio: &sesionrepo.Usuarios{DB: db},
+		Tokens:      tokens,
+	}
+	servicioClientes := aplicacion.NuevoServicioClientes(&repositorio.Clientes{DB: db})
 	repositorioRutinas := repositorio.NuevoRutinasSqlc(
 		&repositorio.Rutinas{DB: db},
 		consultassqlc.New(sqlDB),
 	)
 	servicioRutinas := aplicacion.NuevoServicioRutinas(repositorioRutinas)
-	hubAvisos := notificaciones.NuevoHub(origenFrontend)
-	servicioRutinas.AvisarCon(hubAvisos)
-	servicioClientes := aplicacion.NuevoServicioClientes(&repositorio.Clientes{DB: db})
-	(&gymcoach.Manejador{
-		ServicioClientes: servicioClientes,
-		ServicioRutinas:  servicioRutinas,
-	}).Rutas(r, tokens)
-	repositorioPagos := pagos.NuevoRepositorio(db)
-	(&pagos.Manejador{
-		Servicio: pagos.NuevoServicio(repositorioPagos),
-	}).Rutas(r, tokens)
+	servicioEntrenamiento := aplicacion.NuevoServicioEntrenamiento(&repositorio.Entrenamiento{DB: db})
 	modeloIA, err := ia.NuevoAdaptador(
-		cfg.ProveedorIA,
-		map[string]string{
-			"gemini": cfg.GeminiClave,
-			"groq":   cfg.GroqClave,
-		}[cfg.ProveedorIA],
-		map[string]string{
-			"gemini": cfg.GeminiModelo,
-			"groq":   cfg.GroqModelo,
-		}[cfg.ProveedorIA],
+		cfg.IAProveedor,
+		map[string]string{"gemini": cfg.GeminiAPIKey, "groq": cfg.GroqAPIKey}[cfg.IAProveedor],
+		map[string]string{"gemini": cfg.GeminiModelo, "groq": cfg.GroqModelo}[cfg.IAProveedor],
 		cfg.IATiempoEspera,
 	)
 	if err != nil {
-		log.Fatal("configuración de IA: ", err)
+		slog.Error("error_configuracion_ia", "detalle", err.Error())
+		os.Exit(1)
 	}
-	(&ia.Manejador{
-		Servicio:  ia.NuevoServicio(modeloIA),
-		Proveedor: cfg.ProveedorIA,
-	}).Rutas(r, tokens, cfg.IAIntentosUsuario)
-	(&mcp.Servidor{
-		Tokens:   tokens,
-		Rutinas:  servicioRutinas,
-		Clientes: servicioClientes,
-		Origen:   origenFrontend,
-	}).Rutas(r)
-	r.Get("/ws", hubAvisos.Handler(tokens).ServeHTTP)
+
+	avisos := gymcoach.NuevosAvisos(tokens, cfg.OrigenFront)
+	servicioRutinas.AvisarCon(avisos)
+	servicioRutinas.AvisarCreacionCon(avisos)
+
+	r.Group(func(httpRutas chi.Router) {
+		httpRutas.Use(middleware.Timeout(cfg.TiempoEspera))
+		httpRutas.With(limitadorLoginConProxies(cfg.ProxiesConfiables)).Post("/login", login.Login) // pública: limitada a 5 intentos por IP y minuto
+		(&gymcoach.Manejador{
+			ServicioClientes:      servicioClientes,
+			ServicioRutinas:       servicioRutinas,
+			ServicioEntrenamiento: servicioEntrenamiento,
+			ServicioPagos:         servicioPagos,
+		}).Rutas(httpRutas, tokens)
+		(&ia.Manejador{
+			Servicio:  ia.NuevoServicio(modeloIA),
+			Proveedor: cfg.IAProveedor,
+		}).Rutas(httpRutas, tokens, cfg.IAIntentosUsuario)
+		(&mcp.Servidor{
+			Tokens:   tokens,
+			Rutinas:  servicioRutinas,
+			Clientes: servicioClientes,
+			Origen:   cfg.OrigenFront,
+		}).Rutas(httpRutas)
+	})
+	r.Get("/ws", avisos.Conectar) // fuera del guardia y del timeout HTTP: el token viaja en la query
 
 	servidor := &http.Server{
 		Addr:         ":" + cfg.Puerto,
@@ -116,111 +157,151 @@ func main() {
 		ReadTimeout:  cfg.TiempoEspera,
 		WriteTimeout: cfg.TiempoEspera,
 	}
-	log.Println("escuchando en el puerto", cfg.Puerto)
-	log.Fatal(servidor.ListenAndServe())
+	slog.Info("servidor_iniciado", "puerto", cfg.Puerto, "resultado", "escuchando")
+	if err := servidor.ListenAndServe(); err != nil {
+		slog.Error("servidor_detenido", "detalle", err.Error())
+		os.Exit(1)
+	}
 }
 
-func configurarCORS() func(http.Handler) http.Handler {
+func configurarCORS(origen string) func(http.Handler) http.Handler {
 	return cors.Handler(cors.Options{
-		AllowedOrigins:   []string{origenFrontend},
+		AllowedOrigins:   []string{origen},
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE"},
-		AllowedHeaders:   []string{"Authorization", "Content-Type", "Idempotency-Key", "X-Idempotency-Key"},
+		AllowedHeaders:   []string{"Authorization", "Content-Type"},
 		AllowCredentials: false,
 		MaxAge:           300,
 	})
 }
 
 func limitadorLogin() func(http.Handler) http.Handler {
-	return httprate.LimitBy(5, time.Minute, porIP)
+	return limitadorLoginConProxies(nil)
+}
+
+func limitadorLoginConProxies(proxies []netip.Prefix) func(http.Handler) http.Handler {
+	return httprate.LimitBy(5, time.Minute, func(r *http.Request) (string, error) {
+		ip := ipSolicitante(r, proxies)
+		return httprate.CanonicalizeIP(ip), nil
+	})
 }
 
 func porIP(r *http.Request) (string, error) {
-	ip := middleware.GetClientIP(r.Context())
+	ip := ipSolicitante(r, nil)
 	return httprate.CanonicalizeIP(ip), nil
 }
 
-func timeoutExceptoWebSocket(timeout time.Duration) func(http.Handler) http.Handler {
-	aplicarTimeout := middleware.Timeout(timeout)
-	return func(siguiente http.Handler) http.Handler {
-		conTimeout := aplicarTimeout(siguiente)
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == "/ws" {
-				siguiente.ServeHTTP(w, r)
-				return
-			}
-			conTimeout.ServeHTTP(w, r)
-		})
+func ipSolicitante(r *http.Request, proxies []netip.Prefix) string {
+	remota := direccionRemota(r.RemoteAddr)
+	if !remota.IsValid() {
+		return "ip-invalida"
 	}
+	if !proxyConfiable(remota, proxies) {
+		return remota.String()
+	}
+	cadena := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
+	actual := remota
+	for i := len(cadena) - 1; i >= 0; i-- {
+		if !proxyConfiable(actual, proxies) {
+			break
+		}
+		siguiente, err := netip.ParseAddr(strings.TrimSpace(cadena[i]))
+		if err != nil {
+			return remota.String()
+		}
+		actual = siguiente
+	}
+	return actual.String()
 }
 
-type formateadorSeguro struct{}
-
-func (formateadorSeguro) NewLogEntry(r *http.Request) middleware.LogEntry {
-	solicitud := r.Clone(r.Context())
-	solicitud.RequestURI = uriParaRegistro(r)
-	return (&middleware.DefaultLogFormatter{
-		Logger:  log.Default(),
-		NoColor: true,
-	}).NewLogEntry(solicitud)
-}
-
-func uriParaRegistro(r *http.Request) string {
-	ruta := r.URL.EscapedPath()
-	if ruta == "" {
-		ruta = "/"
-	}
-	if r.URL.RawQuery == "" {
-		return ruta
-	}
-
-	parametros, err := url.ParseQuery(r.URL.RawQuery)
+func direccionRemota(valor string) netip.Addr {
+	host, _, err := net.SplitHostPort(valor)
 	if err != nil {
-		return ruta
+		host = strings.Trim(value, "[]")
 	}
-	encontroToken := false
-	for clave := range parametros {
-		if strings.EqualFold(clave, "token") {
-			parametros[clave] = []string{"[redacted]"}
-			encontroToken = true
+	direccion, err := netip.ParseAddr(host)
+	if err != nil {
+		return netip.Addr{}
+	}
+	return direccion.Unmap()
+}
+
+func proxyConfiable(direccion netip.Addr, proxies []netip.Prefix) bool {
+	for _, prefijo := range proxies {
+		if prefijo.Contains(direccion) {
+			return true
 		}
 	}
-	if !encontroToken {
-		return r.RequestURI
-	}
-	return ruta + "?" + parametros.Encode()
+	return false
 }
 
-func ejecutarMigraciones(db *gorm.DB) error {
-	if err := db.AutoMigrate(&gymcoach.Entrenador{}); err != nil {
+func ejecutarMigraciones(db *gorm.DB, cargarDatosDemo bool) error {
+	if err := db.AutoMigrate(&dominio.Entrenador{}); err != nil {
 		return fmt.Errorf("no se pudo migrar la tabla de entrenadores: %w", err)
 	}
-	registrosActualizados, err := gymcoach.MigrarDatosAntiguos(db)
+	registrosActualizados, err := repositorio.MigrarDatosAntiguos(db)
 	if err != nil {
 		return fmt.Errorf("no se pudieron adaptar los datos existentes: %w", err)
 	}
 	if registrosActualizados > 0 {
-		log.Printf("se adaptaron %d valores de clientes y rutinas existentes; revise los datos temporales .invalid", registrosActualizados)
+		slog.Info("datos_antiguos_adaptados", "registros", registrosActualizados)
 	}
-	if err := db.AutoMigrate(&gymcoach.Cliente{}); err != nil {
+	if err := db.AutoMigrate(&dominio.Cliente{}); err != nil {
 		return fmt.Errorf("no se pudo migrar la tabla de clientes: %w", err)
 	}
-	if err := db.AutoMigrate(&gymcoach.Rutina{}); err != nil {
+	if err := db.AutoMigrate(&dominio.Rutina{}); err != nil {
 		return fmt.Errorf("no se pudo migrar la tabla de rutinas: %w", err)
 	}
-	if err := db.AutoMigrate(&pagos.Pago{}, &pagos.MensajeCola{}); err != nil {
-		return fmt.Errorf("no se pudieron migrar las tablas de pagos: %w", err)
-	}
-	if err := gymcoach.Sembrar(db); err != nil {
-		return fmt.Errorf("no se pudieron cargar los datos de ejemplo: %w", err)
+	if err := db.AutoMigrate(
+		&dominio.Ejercicio{},
+		&dominio.RutinaEjercicio{},
+		&dominio.ResultadoEntrenamiento{},
+		&dominio.EventoEmbudo{},
+		&dominio.OrdenPago{},
+	); err != nil {
+		return fmt.Errorf("no se pudieron migrar los módulos de entrenamiento y pagos: %w", err)
 	}
 	if err := db.AutoMigrate(&sesion.Usuario{}); err != nil {
 		return fmt.Errorf("no se pudo migrar la tabla de usuarios: %w", err)
 	}
-	if err := sesion.Sembrar(db); err != nil {
-		return fmt.Errorf("no se pudieron sembrar los usuarios: %w", err)
+	if err := agregarRestriccionesUsuarios(db); err != nil {
+		return fmt.Errorf("no se pudieron crear las relaciones de usuarios: %w", err)
 	}
-	if err := gymcoach.VincularCuentasDemo(db); err != nil {
-		return fmt.Errorf("no se pudieron asociar las cuentas demo a sus perfiles: %w", err)
+	if cargarDatosDemo {
+		if err := repositorio.Sembrar(db); err != nil {
+			return fmt.Errorf("no se pudieron cargar los datos de ejemplo: %w", err)
+		}
+		if err := sesionrepo.Sembrar(db); err != nil {
+			return fmt.Errorf("no se pudieron sembrar los usuarios: %w", err)
+		}
+	}
+	return nil
+}
+
+func agregarRestriccionesUsuarios(db *gorm.DB) error {
+	constraints := []string{
+		`DO $$ BEGIN
+			IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_usuarios_cliente' AND conrelid = 'usuarios'::regclass) THEN
+				ALTER TABLE usuarios ADD CONSTRAINT fk_usuarios_cliente FOREIGN KEY (cliente_id) REFERENCES clientes(id);
+			END IF;
+		END $$`,
+		`DO $$ BEGIN
+			IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_usuarios_entrenador' AND conrelid = 'usuarios'::regclass) THEN
+				ALTER TABLE usuarios ADD CONSTRAINT fk_usuarios_entrenador FOREIGN KEY (entrenador_id) REFERENCES entrenadores(id);
+			END IF;
+		END $$`,
+		`DO $$ BEGIN
+			IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ck_usuarios_perfil_rol' AND conrelid = 'usuarios'::regclass) THEN
+				ALTER TABLE usuarios ADD CONSTRAINT ck_usuarios_perfil_rol CHECK (
+					(cliente_id IS NULL OR rol = 'cliente')
+					AND (entrenador_id IS NULL OR rol = 'entrenador')
+				);
+			END IF;
+		END $$`,
+	}
+	for _, query := range constraints {
+		if err := db.Exec(query).Error; err != nil {
+			return err
+		}
 	}
 	return nil
 }

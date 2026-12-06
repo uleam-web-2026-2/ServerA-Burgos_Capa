@@ -1,47 +1,58 @@
-# Fase 2 · pagos desacoplados
+# Pagos desacoplados
 
 ## Contrato
 
-- `POST /pagos` y `POST /pagos/cobrar` requieren una sesión Bearer con rol
-  entrenador.
-- La clave idempotente puede enviarse en `Idempotency-Key`,
-  `X-Idempotency-Key` o `clave_idempotente` del cuerpo.
-- El cuerpo acepta `monto`/`monto_usd` como número decimal o `monto_cents`
-  como entero. La moneda admitida por el MVP es `USD`.
-- Una clave nueva devuelve `202` y crea el pago junto con `cobro_pedido` en una
-  única transacción PostgreSQL.
-- Repetir la misma clave con los mismos datos devuelve `200` y no crea otro
-  mensaje ni otro cobro.
-- Reutilizar una clave con datos distintos devuelve `409`.
-- `GET /pagos` lista los pagos propios y `GET /pagos/{clave}` consulta uno.
+- `POST /ordenes-pago` y `GET /ordenes-pago` requieren una sesión Bearer con rol
+  cliente.
+- La solicitud incluye `plan`, `monto_centavos`, `cupon` opcional y
+  `metodo_pago` (`tarjeta`, `deuna` o `efectivo`). Si se omite el medio, se
+  conserva `tarjeta` por compatibilidad.
+- La tarjeta requiere 16 dígitos y solo se usa con el medio `tarjeta`. Los
+  medios DeUna y efectivo no aceptan ni almacenan número de tarjeta.
+- La API registra una orden en PostgreSQL y publica el cobro en Redis. Devuelve
+  `202` mientras el consumidor independiente procesa una tarjeta.
+- El consumidor simula la pasarela y publica el resultado; la API actualiza el
+  estado de la orden y puede notificar al cliente por WebSocket.
+- La clave idempotente se genera para cada orden y el consumidor garantiza que
+  una repetición del mensaje no produzca un segundo cobro.
+- DeUna vence 24 horas después de crear la orden; efectivo vence en 2 horas.
+  Una tarea de la API marca las órdenes vencidas y las consultas de pagos
+  procesan vencimientos antes de devolver resultados.
+- `POST /ordenes-pago/{id}/cancelar` permite cancelar una orden pendiente del
+  cliente propietario. Resultados de tarjeta que lleguen después de cancelar
+  no pueden reactivar la orden. No se conecta una pasarela real para DeUna o
+  efectivo; esas órdenes se mantienen pendientes hasta vencer o cancelarse.
 
 ## Componentes
 
-- `internal/pagos/modelos.go`: entidades persistidas.
-- `internal/pagos/repositorio.go`: transacción de solicitud y cola.
-- `internal/pagos/consumidor.go`: procesamiento separado y reintentos.
-- `internal/pagos/manejador.go`: transporte HTTP.
-- `cmd/pagos-consumidor/main.go`: proceso worker independiente.
+- `internal/gymcoach/aplicacion/pagos.go`: caso de uso y contratos de cola.
+- `internal/gymcoach/repositorio/pagos.go`: órdenes PostgreSQL y colas Redis.
+- `pagos/`: consumidor de cobros independiente y pasarela simulada.
+- `compose.yaml`: servicios de API y pagos, Redis, migraciones separadas y
+  permisos mínimos para las bases.
 - `docs/pagos/index.html`: interfaz local mínima.
 
-## Estados
+## Estados y tarjetas de prueba
 
-`pendiente -> procesando -> pagado`. Después de tres intentos fallidos pasa a
-`fallido`. El reintento usa esperas de 2, 4 y 8 segundos.
-
-## Proveedor
-
-El MVP usa `ProveedorSimulado`: no se cobra dinero real ni se guarda una clave
-externa. Para integrar una pasarela real se implementa `pagos.Proveedor` y se
-inyecta desde el worker, sin cambiar el contrato de cola.
+Las órdenes pasan de `pendiente` a `pagada`, `rechazada`, `cancelada` o
+`vencida`. El consumidor acepta `4242424242424242` para simular una aprobación
+y `4000000000000002` para simular un rechazo. No se mueve dinero real.
 
 ## Ejecución local
 
-Inicie la API y el consumidor. El ejemplo usa Docker Compose:
+Copie `.env.compose.example` a `.env.compose` y complete sus secretos locales.
+Inicie PostgreSQL, Redis, las migraciones, la API y el consumidor:
 
 ```bash
-docker compose --env-file .env.compose up -d postgres migracion permisos-api api consumidor-pagos
+docker compose --env-file .env.compose up -d --build
 ```
 
-La interfaz local está en `docs/pagos/index.html`; inicia primero sesión en
-`POST /login`, pega el token Bearer y usa una clave distinta para cada pago.
+Sirva la interfaz en el origen autorizado por CORS:
+
+```bash
+python -m http.server 5173 --directory docs/pagos
+```
+
+Inicie sesión con una cuenta de cliente, copie el token y abra
+`http://localhost:5173`. La interfaz permite elegir el medio de pago, consultar
+las órdenes y cancelar una orden pendiente.

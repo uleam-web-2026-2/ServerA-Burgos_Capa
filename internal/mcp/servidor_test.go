@@ -17,6 +17,25 @@ import (
 
 type repositorioPrueba struct{}
 
+func (repositorioPrueba) ListarRutinas(context.Context, string, uint) ([]dominio.Rutina, error) {
+	return nil, nil
+}
+func (repositorioPrueba) CrearRutina(context.Context, *dominio.Rutina) error { return nil }
+func (repositorioPrueba) ObtenerRutina(context.Context, uint) (dominio.Rutina, error) {
+	return dominio.Rutina{}, nil
+}
+func (repositorioPrueba) ObtenerRutinaConCliente(context.Context, uint) (dominio.Rutina, error) {
+	return dominio.Rutina{}, nil
+}
+func (repositorioPrueba) ActualizarRutina(context.Context, uint, dominio.Rutina) (dominio.Rutina, error) {
+	return dominio.Rutina{}, nil
+}
+func (repositorioPrueba) EliminarRutina(context.Context, uint) (int64, error) {
+	return 0, nil
+}
+func (repositorioPrueba) ActualizarEstado(context.Context, uint, string, string) (int64, error) {
+	return 0, nil
+}
 func (repositorioPrueba) ListarRutinasPropias(context.Context, dominio.Actor, string) ([]dominio.Rutina, error) {
 	return nil, nil
 }
@@ -38,6 +57,18 @@ func (repositorioPrueba) ActualizarEstadoPropia(context.Context, dominio.Actor, 
 
 type repositorioClientesPrueba struct{}
 
+func (repositorioClientesPrueba) ExisteEntrenador(context.Context, uint) (bool, error) {
+	return true, nil
+}
+func (repositorioClientesPrueba) CrearCliente(context.Context, *dominio.Cliente) error {
+	return nil
+}
+func (repositorioClientesPrueba) ListarClientesPorEntrenador(context.Context, uint, string) ([]dominio.Cliente, error) {
+	return nil, nil
+}
+func (repositorioClientesPrueba) PerteneceAEntrenador(context.Context, uint, uint) (bool, error) {
+	return true, nil
+}
 func (repositorioClientesPrueba) ListarClientesPropios(context.Context, dominio.Actor, string) ([]dominio.Cliente, error) {
 	return nil, nil
 }
@@ -71,7 +102,10 @@ func TestMCPRequiereAutenticacion(t *testing.T) {
 
 func TestMCPListaCuatroHerramientas(t *testing.T) {
 	r, tokens := servidorPrueba(t)
-	token, err := tokens.Emitir(sesion.Usuario{ID: 7, Nombre: "luis", Rol: sesion.RolEntrenador})
+	entrenadorID := uint(7)
+	token, err := tokens.Emitir(sesion.Usuario{
+		ID: 7, Nombre: "luis", Rol: sesion.RolEntrenador, EntrenadorID: &entrenadorID,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +133,10 @@ func TestMCPListaCuatroHerramientas(t *testing.T) {
 
 func TestMCPUsaActorDelToken(t *testing.T) {
 	r, tokens := servidorPrueba(t)
-	token, err := tokens.Emitir(sesion.Usuario{ID: 8, Nombre: "ana", Rol: sesion.RolCliente})
+	clienteID := uint(8)
+	token, err := tokens.Emitir(sesion.Usuario{
+		ID: 8, Nombre: "ana", Rol: sesion.RolCliente, ClienteID: &clienteID,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

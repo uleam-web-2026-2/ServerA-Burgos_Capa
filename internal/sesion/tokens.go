@@ -18,16 +18,20 @@ const Duracion = time.Hour
 // Sesion es lo que el servidor sabe de quien hace la petición.
 // Sale del token: no se consulta la base de datos en cada petición.
 type Sesion struct {
-	UsuarioID uint
-	Nombre    string
-	Rol       string
+	UsuarioID    uint
+	Nombre       string
+	Rol          string
+	ClienteID    uint
+	EntrenadorID uint
 }
 
 // datos es lo que viaja dentro del token. Cualquiera puede leerlo:
 // va codificado, no cifrado. Lo que nadie puede hacer es cambiarlo.
 type datos struct {
-	Nombre string `json:"nombre"`
-	Rol    string `json:"rol"`
+	Nombre       string `json:"nombre"`
+	Rol          string `json:"rol"`
+	ClienteID    uint   `json:"cliente_id,omitempty"`
+	EntrenadorID uint   `json:"entrenador_id,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -44,10 +48,27 @@ func NuevosTokens(secreto string) *Tokens {
 
 // Emitir firma un token para el usuario que acaba de probar quién es.
 func (t *Tokens) Emitir(u Usuario) (string, error) {
+	if u.ID == 0 || u.Nombre == "" {
+		return "", errors.New("el usuario no tiene una identidad válida")
+	}
+	switch u.Rol {
+	case RolCliente:
+		if idDePerfil(u.ClienteID) == 0 || u.EntrenadorID != nil {
+			return "", errors.New("el usuario no está vinculado a un perfil de cliente válido")
+		}
+	case RolEntrenador:
+		if idDePerfil(u.EntrenadorID) == 0 || u.ClienteID != nil {
+			return "", errors.New("el usuario no está vinculado a un perfil de entrenador válido")
+		}
+	default:
+		return "", errors.New("el usuario tiene un rol no válido")
+	}
 	ahora := time.Now()
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, datos{
-		Nombre: u.Nombre,
-		Rol:    u.Rol,
+		Nombre:       u.Nombre,
+		Rol:          u.Rol,
+		ClienteID:    idDePerfil(u.ClienteID),
+		EntrenadorID: idDePerfil(u.EntrenadorID),
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   strconv.Itoa(int(u.ID)),
 			IssuedAt:  jwt.NewNumericDate(ahora),
@@ -79,5 +100,22 @@ func (t *Tokens) Leer(texto string) (Sesion, error) {
 	if err != nil {
 		return Sesion{}, err
 	}
-	return Sesion{UsuarioID: uint(id), Nombre: d.Nombre, Rol: d.Rol}, nil
+	if id <= 0 || d.Nombre == "" || (d.Rol != RolCliente && d.Rol != RolEntrenador) {
+		return Sesion{}, errors.New("el token no contiene una identidad válida")
+	}
+	if d.Rol == RolCliente && (d.ClienteID == 0 || d.EntrenadorID != 0) ||
+		d.Rol == RolEntrenador && (d.EntrenadorID == 0 || d.ClienteID != 0) {
+		return Sesion{}, errors.New("el token no está vinculado a un perfil")
+	}
+	return Sesion{
+		UsuarioID: uint(id), Nombre: d.Nombre, Rol: d.Rol,
+		ClienteID: d.ClienteID, EntrenadorID: d.EntrenadorID,
+	}, nil
+}
+
+func idDePerfil(id *uint) uint {
+	if id == nil {
+		return 0
+	}
+	return *id
 }

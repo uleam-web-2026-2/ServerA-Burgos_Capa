@@ -12,15 +12,19 @@ import (
 
 type repositorioDtoPrueba struct{}
 
-func (*repositorioDtoPrueba) ListarRutinasPropias(context.Context, dominio.Actor, string) ([]dominio.Rutina, error) {
+func (*repositorioDtoPrueba) ListarRutinas(context.Context, string, uint) ([]dominio.Rutina, error) {
 	return nil, nil
 }
 
-func (*repositorioDtoPrueba) CrearRutinaPropia(context.Context, dominio.Actor, *dominio.Rutina) error {
+func (*repositorioDtoPrueba) CrearRutina(context.Context, *dominio.Rutina) error {
 	return nil
 }
 
-func (*repositorioDtoPrueba) ObtenerRutinaPropia(_ context.Context, _ dominio.Actor, _ uint) (dominio.Rutina, error) {
+func (*repositorioDtoPrueba) ObtenerRutina(context.Context, uint) (dominio.Rutina, error) {
+	return dominio.Rutina{}, nil
+}
+
+func (*repositorioDtoPrueba) ObtenerRutinaConCliente(context.Context, uint) (dominio.Rutina, error) {
 	return dominio.Rutina{
 		BaseModel:   dominio.BaseModel{ID: 8, CreatedAt: time.Now(), UpdatedAt: time.Now().Add(1 * time.Second)},
 		Titulo:      "Fuerza",
@@ -38,15 +42,13 @@ func (*repositorioDtoPrueba) ObtenerRutinaPropia(_ context.Context, _ dominio.Ac
 	}, nil
 }
 
-func (*repositorioDtoPrueba) ActualizarRutinaPropia(context.Context, dominio.Actor, uint, dominio.Rutina) (dominio.Rutina, error) {
+func (*repositorioDtoPrueba) ActualizarRutina(context.Context, uint, dominio.Rutina) (dominio.Rutina, error) {
 	return dominio.Rutina{}, nil
 }
 
-func (*repositorioDtoPrueba) EliminarRutinaPropia(context.Context, dominio.Actor, uint) (int64, error) {
-	return 0, nil
-}
+func (*repositorioDtoPrueba) EliminarRutina(context.Context, uint) (int64, error) { return 0, nil }
 
-func (*repositorioDtoPrueba) ActualizarEstadoPropia(context.Context, dominio.Actor, uint, string, string) (int64, error) {
+func (*repositorioDtoPrueba) ActualizarEstado(context.Context, uint, string, string) (int64, error) {
 	return 1, nil
 }
 
@@ -125,10 +127,7 @@ func TestClienteListaSalidaIncluyeRelacionesSinCamposInternos(t *testing.T) {
 
 func TestServicioObtenerConvierteDominioEnDTO(t *testing.T) {
 	servicio := NuevoServicioRutinas(&repositorioDtoPrueba{})
-	rutina, err := servicio.Obtener(context.Background(), dominio.Actor{
-		UsuarioID: 8,
-		Rol:       dominio.RolEntrenador,
-	}, 8)
+	rutina, err := servicio.Obtener(context.Background(), 8)
 	if err != nil {
 		t.Fatalf("se esperaba éxito al convertir la rutina: %v", err)
 	}

@@ -1,0 +1,27 @@
+type Query {
+  reporteRutinasPorEstado: [ConteoEstadoRutina!]!
+  reporteProgresoClientes: [ResumenProgresoCliente!]!
+}
+
+type ConteoEstadoRutina {
+  estado: String!
+  cantidad: Int!
+}
+
+type ResumenProgresoCliente {
+  clienteId: Int!
+  nombre: String!
+  correo: String!
+  totalResultados: Int!
+  pesoPromedioKg: Float!
+  rpePromedio: Float!
+  rutinas: [RutinaResumen!]!
+}
+
+type RutinaResumen {
+  id: Int!
+  titulo: String!
+  estado: String!
+  diasSemana: Int!
+  cliente: ResumenProgresoCliente!
+}

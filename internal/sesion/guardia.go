@@ -3,6 +3,7 @@ package sesion
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -28,17 +29,20 @@ func (t *Tokens) Autenticar(siguiente http.Handler) http.Handler {
 		cabecera := r.Header.Get("Authorization")
 		texto, ok := strings.CutPrefix(cabecera, "Bearer ")
 		if !ok {
+			slog.Warn("acceso_rechazado", "metodo", r.Method, "ruta", r.URL.Path, "resultado", "sin_token")
 			respuesta.Error(w, http.StatusUnauthorized, "sin_token",
 				"falta el token: inicie sesión en POST /login")
 			return
 		}
 		s, err := t.Leer(texto)
 		if errors.Is(err, ErrVencido) {
+			slog.Warn("acceso_rechazado", "metodo", r.Method, "ruta", r.URL.Path, "resultado", "token_vencido")
 			respuesta.Error(w, http.StatusUnauthorized, "token_vencido",
 				"el token está vencido: inicie sesión otra vez")
 			return
 		}
 		if err != nil {
+			slog.Warn("acceso_rechazado", "metodo", r.Method, "ruta", r.URL.Path, "resultado", "token_invalido")
 			respuesta.Error(w, http.StatusUnauthorized, "token_invalido",
 				"el token no es válido")
 			return
@@ -56,6 +60,7 @@ func SoloRol(rol string) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			s, ok := De(r)
 			if !ok || s.Rol != rol {
+				slog.Warn("rol_no_permitido", "usuario", s.Nombre, "rol", s.Rol, "metodo", r.Method, "ruta", r.URL.Path, "resultado", "403")
 				respuesta.Error(w, http.StatusForbidden, "rol_no_permitido",
 					"solo el rol "+rol+" puede hacer esto")
 				return

@@ -27,7 +27,7 @@ API SaaS para que entrenadores personales administren clientes y rutinas de gimn
 go run .
 ```
 
-El servidor escucha en `http://localhost:8080`, crea las tablas de entrenadores, clientes, rutinas y usuarios, y carga datos ficticios de ejemplo.
+El servidor escucha en `http://localhost:8080` y crea las tablas necesarias. Los datos y usuarios ficticios se cargan solo cuando `CARGAR_DATOS_DEMO=1`.
 
 ### Variables de entorno
 
@@ -39,6 +39,9 @@ La aplicación carga las variables de `.env` al iniciar. Configure:
 | `CLAVE_FIRMA` | Secreto para firmar los tokens de sesión. | Use un valor aleatorio propio; no publique el valor real. |
 | `PUERTO` | Puerto HTTP de la API. | `8080` si no se define. |
 | `TIEMPO_ESPERA_SEGUNDOS` | Tiempo máximo de espera de las peticiones. | `5` si no se define. |
+| `ORIGEN_FRONT` | Origen autorizado para CORS y WebSocket. | `http://localhost:5173` si no se define. |
+| `PROXIES_CONFIABLES` | Lista opcional de IP/CIDR de proxies autorizados para leer `X-Forwarded-For`. | Vacío; se usa la IP del socket. |
+| `CARGAR_DATOS_DEMO` | Carga perfiles, rutinas y cuentas ficticias cuando vale `1`. | Desactivado si no se define. |
 
 PostgreSQL debe estar iniciado y accesible en el puerto indicado por
 `DATABASE_URL` antes de ejecutar `go run .`. Si la conexión falla, revise el
@@ -55,6 +58,8 @@ docker run --name gymcoach-db -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=gymco
 Si PostgreSQL ya ocupa el puerto local `5432` en Windows, publique Docker en `5433` con `-p 5433:5432` y cambie el puerto de `DATABASE_URL` en `.env` a `5433`.
 
 No reutilice las credenciales de ejemplo fuera de una máquina local. El archivo `.env` está excluido del repositorio.
+Para preparar la publicación HTTPS y configurar proxies confiables, consulte
+[docs/despliegue.md](docs/despliegue.md).
 
 ## API disponible
 
@@ -63,16 +68,50 @@ Todas las respuestas JSON correctas usan la envoltura `ok` y `datos`; los errore
 | Método y ruta | Función |
 | --- | --- |
 | `POST /login` | Público. Recibe `usuario` y `clave`; entrega un token Bearer. |
-| `GET /clientes` | Solo entrenador. Lista sus clientes con entrenador y rutinas; admite filtro `?estado=`. |
-| `POST /clientes` | Solo entrenador. Crea un cliente bajo su propio perfil de entrenador. |
-| `GET /rutinas` | Solo entrenador. Lista rutinas de sus clientes; admite filtro `?estado=`. |
-| `POST /rutinas` | Solo entrenador. Crea una rutina para uno de sus clientes en estado `pendiente`. |
-| `GET /rutinas/{id}` | Requiere sesión vinculada al cliente dueño o a su entrenador. |
-| `PUT /rutinas/{id}` | Solo el entrenador propietario. Actualiza datos de la rutina; no cambia el estado. |
-| `PATCH /rutinas/{id}` | Solo el cliente propietario. Cambia el estado siguiendo la máquina de estados; transición inválida responde 422. |
-| `DELETE /rutinas/{id}` | Solo el entrenador propietario. Elimina lógicamente una rutina. |
+| `GET /clientes` | Solo entrenador. Lista clientes con entrenador y rutinas; admite filtro `?estado=`. |
+| `POST /clientes` | Solo entrenador. Crea un cliente asociado a un entrenador existente. |
+| `GET /rutinas` | Solo entrenador. Lista rutinas con su cliente; admite filtro `?estado=`. |
+| `POST /rutinas` | Solo entrenador. Crea una rutina en estado `pendiente`. |
+| `GET /rutinas/{id}` | Requiere sesión. Solo consulta una rutina propia o asignada al entrenador. |
+| `PUT /rutinas/{id}` | Solo entrenador. Actualiza datos de la rutina; no cambia el estado. |
+| `PATCH /rutinas/{id}` | Solo cliente. Cambia el estado siguiendo la máquina de estados; transición inválida responde 422. |
+| `DELETE /rutinas/{id}` | Solo entrenador. Elimina lógicamente una rutina. |
 
-La secuencia permitida es `pendiente → en_progreso → completada`. Para probar el login localmente, se crean los usuarios ficticios `ana` / `ana-2026` (cliente) y `luis` / `luis-2026` (entrenador); sus cuentas se vinculan a perfiles demo por ID. Los servicios filtran por propietario y no revelan rutinas de otras cuentas. La aplicación sigue siendo un MVP con usuarios demo; antes de manejar datos personales reales se requieren controles y procesos de producción adicionales.
+### Entrenamiento detallado
+
+GymCoach también permite administrar ejercicios y rendimiento:
+
+| Método y ruta | Función |
+| --- | --- |
+| `GET /ejercicios` | Lista el catálogo por categoría o nivel. |
+| `POST /ejercicios` | Solo entrenador. Crea un ejercicio y su guía. |
+| `GET /rutinas/{id}/ejercicios` | Consulta los ejercicios prescritos a una rutina propia o asignada al entrenador. |
+| `POST /rutinas/{id}/ejercicios` | Solo entrenador. Asigna series, repeticiones, RPE y descanso. |
+| `POST /rutinas/{id}/resultados` | Solo cliente. Registra el trabajo realizado. |
+| `GET /clientes/{id}/progreso` | Solo entrenador. Consulta el historial de resultados. |
+| `GET /salud` | Público. Indica que la API está disponible. |
+| `POST /ordenes-pago` | Solo cliente. Encola una orden de pago para procesamiento asíncrono. |
+| `GET /ordenes-pago` | Solo cliente. Lista las órdenes del cliente autenticado. |
+| `POST /ordenes-pago/{id}/cancelar` | Solo el cliente propietario. Cancela una orden pendiente; no se reactiva con respuestas tardías. |
+| `POST /graphql` | Solo entrenador. Ejecuta las consultas GraphQL del esquema publicado. |
+| `POST /reservas/interpretar` | Requiere sesión. Interpreta texto mediante el proveedor IA configurado. |
+| `GET, POST /mcp` | Endpoint JSON-RPC para las herramientas MCP; requiere token. |
+
+La secuencia permitida es `pendiente → en_progreso → completada`. Cada token se vincula a un perfil y las consultas de clientes, rutinas y progreso se limitan al propietario correspondiente. Los usuarios `ana` / `ana-2026` (cliente) y `luis` / `luis-2026` (entrenador) son credenciales ficticias; habilite la carga solo para desarrollo mediante `CARGAR_DATOS_DEMO=1`. Antes de producción aún se requieren registro y recuperación de cuenta, despliegue HTTPS y credenciales reales seguras.
+
+### Pagos, IA y MCP
+
+Los pagos con tarjeta se guardan como órdenes en la API y se procesan de forma
+asíncrona mediante Redis y el consumidor independiente de `pagos/`. También se
+puede crear una orden DeUna (vence en 24 horas) o efectivo (vence en 2 horas);
+ambas quedan pendientes hasta vencer o cancelarse, sin una pasarela externa
+conectada. Use solo las tarjetas de prueba documentadas en [docs/pagos.md](docs/pagos.md);
+no se efectúan cobros reales. La interfaz local se encuentra en [docs/pagos/](docs/pagos/).
+
+La IA usa `IA_PROVEEDOR=simulado` por defecto. Para Gemini o Groq configure el
+proveedor y su clave correspondiente (`GEMINI_API_KEY` o `GROQ_API_KEY`). El
+endpoint MCP expone herramientas de lectura y modificación de clientes/rutinas
+con el alcance del perfil autenticado.
 
 Las respuestas de rutinas y clientes usan DTOs de la API, no serializan los
 modelos completos de GORM ni incluyen sus marcas de tiempo internas. La ruta
@@ -131,20 +170,6 @@ Las credenciales `ana` / `ana-2026` y `luis` / `luis-2026` son ficticias y solo 
 - [Contrato OpenAPI](docs/openapi.yaml), validado con Redocly CLI 1.34.24.
 
 La guía de `docs/hito2_bruno/` explica cómo preparar los tokens, crear una rutina nueva y guardar su id en `rutina_id`. La secuencia de demostración usa Ana para probar el permiso por rol y el cambio de estado. No reemplaces las capturas por ejemplos: guarda respuestas reales de tu servidor y la salida real de `go test ./...`.
-
-## Hito 3
-
-- [Plan de trabajo y seguimiento](docs/hito3_seguimiento.md): fases de Pagos,
-  IA, MCP y despliegue; incluye estado inicial, dependencias y criterios de
-  verificación.
-- [Interfaz local de pagos](docs/pagos/index.html): solicitud demostrativa con
-  clave idempotente y token Bearer.
-- [Contrato de pagos](docs/pagos.md): cola transaccional, estados, reintentos
-  y separación del consumidor.
-- [Interpretación con IA](docs/ia.md): proveedores desacoplados, privacidad,
-  timeout y límite por usuario.
-- [Interfaz local de IA](docs/ia/index.html): demostración mínima sin datos reales.
-- [Servidor MCP](docs/mcp.md): transporte JSON-RPC y cuatro herramientas seguras.
 
 ## Estructura
 

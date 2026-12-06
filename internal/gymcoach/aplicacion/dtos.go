@@ -96,6 +96,35 @@ type RutinaActualizacion struct {
 	ClienteID   uint   `json:"cliente_id"`
 }
 
+type EjercicioEntrada struct {
+	Nombre      string `json:"nombre"`
+	Descripcion string `json:"descripcion"`
+	Categoria   string `json:"categoria"`
+	Nivel       string `json:"nivel"`
+	VideoURL    string `json:"video_url"`
+	Guia        string `json:"guia"`
+}
+
+type RutinaEjercicioEntrada struct {
+	EjercicioID  uint   `json:"ejercicio_id"`
+	Dia          int    `json:"dia"`
+	Series       int    `json:"series"`
+	Repeticiones int    `json:"repeticiones"`
+	RangoRPE     string `json:"rango_rpe"`
+	DescansoSeg  int    `json:"descanso_seg"`
+	Notas        string `json:"notas"`
+}
+
+type ResultadoEntrenamientoEntrada struct {
+	RutinaEjercicioID uint    `json:"rutina_ejercicio_id"`
+	SeriesCompletadas int     `json:"series_completadas"`
+	Repeticiones      int     `json:"repeticiones"`
+	PesoKg            float64 `json:"peso_kg"`
+	RPE               int     `json:"rpe"`
+	Sensacion         string  `json:"sensacion"`
+	Notas             string  `json:"notas"`
+}
+
 type RutinaSalida struct {
 	ID          uint           `json:"id"`
 	Titulo      string         `json:"titulo"`

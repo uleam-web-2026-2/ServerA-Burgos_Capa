@@ -25,6 +25,12 @@ func TestSinTokenLasRutasProtegidasResponden401(t *testing.T) {
 		{"PUT", "/rutinas/1", `{"titulo":"Fuerza","descripcion":"Cuerpo completo","dias_semana":3,"cliente_id":1}`},
 		{"PATCH", "/rutinas/1", `{"estado":"en_progreso"}`},
 		{"DELETE", "/rutinas/1", ""},
+		{"GET", "/ejercicios", ""},
+		{"POST", "/ejercicios", `{"nombre":"Sentadilla","descripcion":"Base","categoria":"Piernas","nivel":"principiante","guia":"Espalda neutra"}`},
+		{"GET", "/rutinas/1/ejercicios", ""},
+		{"POST", "/rutinas/1/ejercicios", `{"ejercicio_id":1,"dia":1,"series":3,"repeticiones":10,"rango_rpe":"7-8","descanso_seg":60}`},
+		{"POST", "/rutinas/1/resultados", `{"rutina_ejercicio_id":1,"series_completadas":3,"repeticiones":10,"peso_kg":20,"rpe":7}`},
+		{"GET", "/clientes/1/progreso", ""},
 	}
 
 	servidor := enrutadorCon("") // "" = nadie inició sesión

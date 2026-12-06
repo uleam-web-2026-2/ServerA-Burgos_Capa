@@ -30,19 +30,17 @@ func TestRutinasDelActorFiltraPorCuentaVinculada(t *testing.T) {
 	}{
 		{
 			nombre: "entrenador",
-			actor:  dominio.Actor{UsuarioID: 42, Rol: dominio.RolEntrenador},
+			actor:  dominio.Actor{UsuarioID: 42, Rol: dominio.RolEntrenador, EntrenadorID: 7},
 			fragmentosSQL: []string{
 				`rutinas.cliente_id IN (SELECT`,
-				`entrenador_id IN (SELECT`,
-				`"entrenadores" WHERE usuario_id = $1`,
+				`"clientes" WHERE entrenador_id = $1`,
 			},
 		},
 		{
 			nombre: "cliente",
-			actor:  dominio.Actor{UsuarioID: 84, Rol: dominio.RolCliente},
+			actor:  dominio.Actor{UsuarioID: 84, Rol: dominio.RolCliente, ClienteID: 9},
 			fragmentosSQL: []string{
-				`rutinas.cliente_id IN (SELECT`,
-				`"clientes" WHERE usuario_id = $1`,
+				`rutinas.cliente_id = $1`,
 			},
 		},
 	}
@@ -60,8 +58,12 @@ func TestRutinasDelActorFiltraPorCuentaVinculada(t *testing.T) {
 					t.Errorf("la consulta no filtra por %q: %s", fragmento, consulta)
 				}
 			}
-			if len(resultado.Statement.Vars) != 1 || resultado.Statement.Vars[0] != caso.actor.UsuarioID {
-				t.Errorf("la consulta debe recibir el ID autenticado como parámetro; SQL=%s vars=%v", consulta, resultado.Statement.Vars)
+			esperado := caso.actor.EntrenadorID
+			if caso.actor.Rol == dominio.RolCliente {
+				esperado = caso.actor.ClienteID
+			}
+			if len(resultado.Statement.Vars) != 1 || resultado.Statement.Vars[0] != esperado {
+				t.Errorf("la consulta debe recibir el ID del perfil autenticado como parámetro; SQL=%s vars=%v", consulta, resultado.Statement.Vars)
 			}
 		})
 	}

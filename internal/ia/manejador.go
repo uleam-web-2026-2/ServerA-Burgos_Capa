@@ -1,9 +1,11 @@
 package ia
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 
@@ -43,10 +45,25 @@ func (m *Manejador) interpretar(w http.ResponseWriter, r *http.Request) {
 		Texto    string `json:"texto"`
 		Consulta string `json:"consulta"`
 	}
-	decoder := json.NewDecoder(r.Body)
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&entrada); err != nil {
+		var limite *http.MaxBytesError
+		if errors.As(err, &limite) {
+			respuesta.Error(w, http.StatusRequestEntityTooLarge, "cuerpo_demasiado_grande", "El cuerpo JSON no puede superar 1 MiB")
+			return
+		}
 		respuesta.Error(w, http.StatusBadRequest, "json_invalido", "El cuerpo debe ser un único JSON válido")
+		return
+	}
+	var extra any
+	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
+		var limite *http.MaxBytesError
+		if errors.As(err, &limite) {
+			respuesta.Error(w, http.StatusRequestEntityTooLarge, "cuerpo_demasiado_grande", "El cuerpo JSON no puede superar 1 MiB")
+			return
+		}
+		respuesta.Error(w, http.StatusBadRequest, "json_invalido", "El cuerpo debe contener un solo objeto JSON")
 		return
 	}
 	if entrada.Texto == "" {
@@ -60,7 +77,7 @@ func (m *Manejador) interpretar(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, ErrTextoRequerido), errors.Is(err, ErrTextoMuyLargo):
 		respuesta.Error(w, http.StatusUnprocessableEntity, "texto_invalido", err.Error())
-	case errors.Is(err, ErrProveedorNoDisponible), errors.Is(err, ErrProveedorInvalido):
+	case errors.Is(err, ErrProveedorNoDisponible), errors.Is(err, ErrProveedorInvalido), errors.Is(err, context.DeadlineExceeded):
 		respuesta.Error(w, http.StatusServiceUnavailable, "ia_no_disponible", "El proveedor de IA no está disponible")
 	case err != nil:
 		respuesta.Error(w, http.StatusBadGateway, "ia_error", "No se pudo interpretar el texto")

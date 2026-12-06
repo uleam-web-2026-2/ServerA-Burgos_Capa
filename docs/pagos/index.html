@@ -10,8 +10,8 @@
     main { background: #fff; border: 1px solid #d5deea; border-radius: 12px; padding: 2rem; }
     form { display: grid; gap: 1rem; }
     label { display: grid; gap: .35rem; font-weight: 600; }
-    input, button { width: 100%; box-sizing: border-box; padding: .75rem; font: inherit; border-radius: 6px; }
-    input { border: 1px solid #aeb9ca; }
+    input, select, button { width: 100%; box-sizing: border-box; padding: .75rem; font: inherit; border-radius: 6px; }
+    input, select { border: 1px solid #aeb9ca; }
     button { border: 0; background: #1858a8; color: #fff; cursor: pointer; }
     pre { overflow: auto; min-height: 8rem; background: #111827; color: #e5edf7; padding: 1rem; border-radius: 8px; }
     .nota { color: #526179; font-size: .92rem; }
@@ -24,33 +24,97 @@
     <form id="formulario">
       <label>Dirección de GymCoach<input id="api" type="url" value="http://localhost:8080" required></label>
       <label>Token Bearer<input id="token" autocomplete="off" required></label>
-      <label>Clave idempotente<input id="clave" value="demo-plan-mensual" required></label>
-      <label>Monto USD<input id="monto" type="number" min="0.01" step="0.01" value="25.00" required></label>
-      <label>Descripción<input id="descripcion" value="Plan mensual GymCoach" required></label>
+      <label>Plan<input id="plan" value="mensual" required></label>
+      <label>Monto en centavos<input id="monto" type="number" min="1" step="1" value="2500" required></label>
+      <label>Cupón (opcional)<input id="cupon" value="GYM20"></label>
+      <label>Medio de pago
+        <select id="metodo">
+          <option value="tarjeta">Tarjeta simulada</option>
+          <option value="deuna">DeUna simulado</option>
+          <option value="efectivo">Efectivo</option>
+        </select>
+      </label>
+      <label id="campo-tarjeta">Tarjeta de prueba<input id="tarjeta" value="4242424242424242" inputmode="numeric" required></label>
       <button type="submit">Registrar pago</button>
     </form>
+    <h2>Consultar o cancelar</h2>
+    <form id="formulario-orden">
+      <label>ID de la orden<input id="orden-id" type="number" min="1" step="1" required></label>
+      <button type="submit">Cancelar pago pendiente</button>
+    </form>
+    <button id="consultar" type="button">Consultar mis pagos</button>
     <h2>Respuesta</h2>
     <pre id="respuesta" aria-live="polite">Sin solicitudes.</pre>
   </main>
   <script>
     const formulario = document.querySelector("#formulario");
+    const formularioOrden = document.querySelector("#formulario-orden");
     const respuesta = document.querySelector("#respuesta");
+    const metodo = document.querySelector("#metodo");
+    const tarjeta = document.querySelector("#tarjeta");
+    const actualizarTarjeta = () => {
+      const usaTarjeta = metodo.value === "tarjeta";
+      document.querySelector("#campo-tarjeta").hidden = !usaTarjeta;
+      tarjeta.required = usaTarjeta;
+      tarjeta.disabled = !usaTarjeta;
+    };
+    metodo.addEventListener("change", actualizarTarjeta);
+    actualizarTarjeta();
+
+    const apiBase = () => document.querySelector("#api").value.trim().replace(/\/+$/, "");
+    const autorizacion = () => ({
+      "Authorization": `Bearer ${document.querySelector("#token").value.trim()}`,
+      "Content-Type": "application/json"
+    });
+
     formulario.addEventListener("submit", async (evento) => {
       evento.preventDefault();
-      const api = document.querySelector("#api").value.trim().replace(/\/+$/, "");
-      const clave = document.querySelector("#clave").value.trim();
+      const api = apiBase();
       const monto = Number(document.querySelector("#monto").value);
-      const descripcion = document.querySelector("#descripcion").value.trim();
-      const token = document.querySelector("#token").value.trim();
+      const plan = document.querySelector("#plan").value.trim();
+      const cupon = document.querySelector("#cupon").value.trim();
       try {
-        const peticion = await fetch(`${api}/pagos`, {
+        const peticion = await fetch(`${api}/ordenes-pago`, {
           method: "POST",
-          headers: {
-            "Authorization": `Bearer ${token}`,
-            "Content-Type": "application/json",
-            "Idempotency-Key": clave
-          },
-          body: JSON.stringify({ monto, moneda: "USD", descripcion })
+          headers: autorizacion(),
+          body: JSON.stringify(Object.assign({
+            metodo_pago: metodo.value,
+            plan,
+            monto_centavos: monto,
+            cupon
+          }, metodo.value === "tarjeta"
+            ? { numero_tarjeta: tarjeta.value.trim() }
+            : {}))
+        });
+        const datos = await peticion.json();
+        if (datos.datos && datos.datos.id) {
+          document.querySelector("#orden-id").value = datos.datos.id;
+        }
+        respuesta.textContent = `${peticion.status} ${peticion.statusText}\n${JSON.stringify(datos, null, 2)}`;
+      } catch (error) {
+        respuesta.textContent = `Error: ${error.message}`;
+      }
+    });
+
+    formularioOrden.addEventListener("submit", async (evento) => {
+      evento.preventDefault();
+      const id = document.querySelector("#orden-id").value;
+      try {
+        const peticion = await fetch(`${apiBase()}/ordenes-pago/${id}/cancelar`, {
+          method: "POST",
+          headers: autorizacion()
+        });
+        const datos = await peticion.json();
+        respuesta.textContent = `${peticion.status} ${peticion.statusText}\n${JSON.stringify(datos, null, 2)}`;
+      } catch (error) {
+        respuesta.textContent = `Error: ${error.message}`;
+      }
+    });
+
+    document.querySelector("#consultar").addEventListener("click", async () => {
+      try {
+        const peticion = await fetch(`${apiBase()}/ordenes-pago`, {
+          headers: autorizacion()
         });
         const datos = await peticion.json();
         respuesta.textContent = `${peticion.status} ${peticion.statusText}\n${JSON.stringify(datos, null, 2)}`;

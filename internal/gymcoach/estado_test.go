@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/gymcoach/aplicacion"
 	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/sesion"
 )
 
@@ -43,6 +44,16 @@ func TestEntrenadorNoCambiaElEstado(t *testing.T) {
 	}
 }
 
+func TestCambiarEstadoRechazaCuerpoJSONExcesivo(t *testing.T) {
+	cuerpo := `{"estado":"en_progreso","extra":"` + strings.Repeat("x", int(maximoJSONBytes)) + `"}`
+	req := httptest.NewRequest(http.MethodPatch, "/rutinas/1", strings.NewReader(cuerpo))
+	rec := httptest.NewRecorder()
+	enrutadorCon(sesion.RolCliente).ServeHTTP(rec, req)
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("se esperaba 413 y llegó %d con cuerpo %s", rec.Code, rec.Body.String())
+	}
+}
+
 // El cliente no entra a las rutas del entrenador.
 func TestClienteNoUsaLasRutasDelEntrenador(t *testing.T) {
 	rutas := []struct{ metodo, ruta string }{
@@ -52,6 +63,9 @@ func TestClienteNoUsaLasRutasDelEntrenador(t *testing.T) {
 		{"POST", "/rutinas"},
 		{"PUT", "/rutinas/1"},
 		{"DELETE", "/rutinas/1"},
+		{"POST", "/ejercicios"},
+		{"POST", "/rutinas/1/ejercicios"},
+		{"GET", "/clientes/1/progreso"},
 	}
 	for _, p := range rutas {
 		t.Run(p.metodo+" "+p.ruta, func(t *testing.T) {
@@ -68,9 +82,54 @@ func TestClienteNoUsaLasRutasDelEntrenador(t *testing.T) {
 func TestListarRutinasRechazaFiltroInvalidoAntesDeAccederABase(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/rutinas?estado=terminada", nil)
 	rec := httptest.NewRecorder()
-	enrutadorCon(RolEntrenador).ServeHTTP(rec, req)
+	enrutadorCon(sesion.RolEntrenador).ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("se esperaba %d y llegó %d con cuerpo %s",
 			http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+	}
+}
+
+func TestLecturasDeCatalogoYPlanificacionAceptanAmbosRoles(t *testing.T) {
+	casos := []struct {
+		rol, ruta string
+	}{
+		{sesion.RolEntrenador, "/ejercicios"},
+		{sesion.RolCliente, "/ejercicios"},
+		{sesion.RolEntrenador, "/rutinas/1/ejercicios"},
+		{sesion.RolCliente, "/rutinas/1/ejercicios"},
+	}
+	for _, caso := range casos {
+		t.Run(caso.rol+" "+caso.ruta, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, caso.ruta, nil)
+			rec := httptest.NewRecorder()
+			enrutadorCon(caso.rol).ServeHTTP(rec, req)
+			if rec.Code == http.StatusForbidden {
+				t.Fatalf("la ruta compartida rechazó al rol %s: %s", caso.rol, rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestRutinaVisibleSoloParaSuClienteOEntrenador(t *testing.T) {
+	rutina := aplicacion.RutinaSalida{
+		ClienteID: 21,
+		Cliente:   &aplicacion.ClienteSalida{ID: 21, EntrenadorID: 8},
+	}
+	casos := []struct {
+		nombre string
+		sesion sesion.Sesion
+		ok     bool
+	}{
+		{"cliente dueño", sesion.Sesion{Rol: sesion.RolCliente, ClienteID: 21}, true},
+		{"cliente ajeno", sesion.Sesion{Rol: sesion.RolCliente, ClienteID: 22}, false},
+		{"entrenador dueño", sesion.Sesion{Rol: sesion.RolEntrenador, EntrenadorID: 8}, true},
+		{"entrenador ajeno", sesion.Sesion{Rol: sesion.RolEntrenador, EntrenadorID: 9}, false},
+	}
+	for _, caso := range casos {
+		t.Run(caso.nombre, func(t *testing.T) {
+			if visible := rutinaVisiblePara(rutina, caso.sesion); visible != caso.ok {
+				t.Fatalf("rutinaVisiblePara() = %v; esperado %v", visible, caso.ok)
+			}
+		})
 	}
 }

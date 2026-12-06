@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -101,9 +102,19 @@ func (s *Servidor) Handler(w http.ResponseWriter, r *http.Request) {
 	case "tools/call":
 		resultado, err := s.llamar(r.Context(), actor, peticion.Params)
 		if err != nil {
+			slog.Warn("mcp_herramienta_rechazada",
+				"herramienta", nombreHerramienta(peticion.Params),
+				"usuario_id", actor.UsuarioID,
+				"resultado", "rechazada",
+			)
 			responderRPC(w, Respuesta{JSONRPC: "2.0", ID: peticion.ID, Error: &ErrorRPC{Code: codigoRPC(err), Message: err.Error()}})
 			return
 		}
+		slog.Info("mcp_herramienta_ejecutada",
+			"herramienta", nombreHerramienta(peticion.Params),
+			"usuario_id", actor.UsuarioID,
+			"resultado", "ok",
+		)
 		contenido, _ := json.Marshal(resultado)
 		responderRPC(w, Respuesta{JSONRPC: "2.0", ID: peticion.ID, Result: map[string]any{
 			"content":           []map[string]any{{"type": "text", "text": string(contenido)}},
@@ -111,6 +122,23 @@ func (s *Servidor) Handler(w http.ResponseWriter, r *http.Request) {
 		}})
 	default:
 		responderRPC(w, Respuesta{JSONRPC: "2.0", ID: peticion.ID, Error: &ErrorRPC{Code: -32601, Message: "Método no encontrado"}})
+	}
+}
+
+func nombreHerramienta(params any) string {
+	objeto, ok := params.(map[string]any)
+	if !ok {
+		return "desconocida"
+	}
+	nombre, ok := objeto["name"].(string)
+	if !ok {
+		return "desconocida"
+	}
+	switch nombre {
+	case "listar_clientes", "crear_cliente", "listar_rutinas", "crear_rutina":
+		return nombre
+	default:
+		return "desconocida"
 	}
 }
 
@@ -132,7 +160,13 @@ func (s *Servidor) actor(r *http.Request) (dominio.Actor, error) {
 	if err != nil {
 		return dominio.Actor{}, errors.New("token inválido")
 	}
-	return dominio.Actor{UsuarioID: sesionLeida.UsuarioID, Rol: sesionLeida.Rol}, nil
+	return dominio.Actor{
+		UsuarioID:    sesionLeida.UsuarioID,
+		Nombre:       sesionLeida.Nombre,
+		Rol:          sesionLeida.Rol,
+		ClienteID:    sesionLeida.ClienteID,
+		EntrenadorID: sesionLeida.EntrenadorID,
+	}, nil
 }
 
 func normalizarParams(params any) any {
@@ -217,35 +251,38 @@ func (s *Servidor) llamar(ctx context.Context, actor dominio.Actor, params any) 
 	}
 	switch nombre {
 	case "listar_clientes":
-		if actor.Rol != sesion.RolEntrenador {
+		if actor.Rol != sesion.RolEntrenador || actor.EntrenadorID == 0 {
 			return nil, dominio.ErrPermisoDenegado
 		}
 		estado, _ := args["estado"].(string)
-		return s.Clientes.Listar(ctx, actor, estado)
+		return s.Clientes.ListarPropios(ctx, actor, estado)
 	case "crear_cliente":
-		if actor.Rol != sesion.RolEntrenador {
+		if actor.Rol != sesion.RolEntrenador || actor.EntrenadorID == 0 {
 			return nil, dominio.ErrPermisoDenegado
 		}
 		entrada, err := entradaCliente(args)
 		if err != nil {
 			return nil, err
 		}
-		return s.Clientes.Crear(ctx, actor, entrada)
+		if entrada.EntrenadorID != actor.EntrenadorID {
+			return nil, dominio.ErrPermisoDenegado
+		}
+		return s.Clientes.CrearPropio(ctx, actor, entrada)
 	case "listar_rutinas":
-		if actor.Rol != sesion.RolEntrenador {
+		if actor.Rol != sesion.RolEntrenador || actor.EntrenadorID == 0 {
 			return nil, dominio.ErrPermisoDenegado
 		}
 		estado, _ := args["estado"].(string)
-		return s.Rutinas.Listar(ctx, actor, estado)
+		return s.Rutinas.ListarPropias(ctx, actor, estado)
 	case "crear_rutina":
-		if actor.Rol != sesion.RolEntrenador {
+		if actor.Rol != sesion.RolEntrenador || actor.EntrenadorID == 0 {
 			return nil, dominio.ErrPermisoDenegado
 		}
 		entrada, err := entradaRutina(args)
 		if err != nil {
 			return nil, err
 		}
-		return s.Rutinas.Crear(ctx, actor, entrada)
+		return s.Rutinas.CrearPropia(ctx, actor, entrada)
 	default:
 		return nil, errors.New("herramienta no encontrada")
 	}

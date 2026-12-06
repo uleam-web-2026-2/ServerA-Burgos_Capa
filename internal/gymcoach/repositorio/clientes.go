@@ -3,52 +3,53 @@ package repositorio
 import (
 	"context"
 	"errors"
+	"fmt"
+
+	"gorm.io/gorm"
 
 	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/gymcoach/dominio"
-	"gorm.io/gorm"
 )
 
+// Clientes persiste y consulta clientes y entrenadores en PostgreSQL mediante GORM.
 type Clientes struct {
 	DB *gorm.DB
 }
 
-func (r *Clientes) ListarClientesPropios(ctx context.Context, actor dominio.Actor, estado string) ([]dominio.Cliente, error) {
-	if actor.Rol != dominio.RolEntrenador || actor.UsuarioID == 0 {
-		return nil, dominio.ErrPermisoDenegado
+func (r *Clientes) ExisteEntrenador(ctx context.Context, entrenadorID uint) (bool, error) {
+	var entrenador dominio.Entrenador
+	err := r.DB.WithContext(ctx).First(&entrenador, entrenadorID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, nil
 	}
-	entrenadores := r.DB.WithContext(ctx).Model(&dominio.Entrenador{}).
-		Select("id").
-		Where("usuario_id = ?", actor.UsuarioID)
-	query := r.DB.WithContext(ctx).
-		Preload("Entrenador").
-		Preload("Rutinas").
-		Where("entrenador_id IN (?)", entrenadores).
-		Order("id ASC")
-	if estado != "" {
-		query = r.DB.WithContext(ctx).
-			Preload("Entrenador").
-			Preload("Rutinas", "estado = ?", estado).
-			Where("entrenador_id IN (?)", entrenadores).
-			Order("id ASC")
+	return err == nil, err
+}
+
+func (r *Clientes) CrearCliente(ctx context.Context, cliente *dominio.Cliente) error {
+	if err := r.DB.WithContext(ctx).Create(cliente).Error; err != nil {
+		return fmt.Errorf("%w: %w", dominio.ErrClienteNoGuardado, err)
 	}
+	return nil
+}
+
+func (r *Clientes) ListarClientesPorEntrenador(ctx context.Context, entrenadorID uint, estado string) ([]dominio.Cliente, error) {
 	var clientes []dominio.Cliente
-	err := query.Find(&clientes).Error
+	query := r.DB.WithContext(ctx).Where("entrenador_id = ?", entrenadorID).
+		Preload("Entrenador")
+	if estado != "" {
+		query = query.Preload("Rutinas", "estado = ?", estado)
+	} else {
+		query = query.Preload("Rutinas")
+	}
+	err := query.Order("id ASC").Find(&clientes).Error
 	return clientes, err
 }
 
-func (r *Clientes) CrearClientePropio(ctx context.Context, actor dominio.Actor, cliente *dominio.Cliente) error {
-	if actor.Rol != dominio.RolEntrenador || actor.UsuarioID == 0 {
-		return dominio.ErrPermisoDenegado
-	}
-	var entrenador dominio.Entrenador
-	err := r.DB.WithContext(ctx).
-		Where("id = ? AND usuario_id = ?", cliente.EntrenadorID, actor.UsuarioID).
-		First(&entrenador).Error
+func (r *Clientes) PerteneceAEntrenador(ctx context.Context, clienteID, entrenadorID uint) (bool, error) {
+	var cliente dominio.Cliente
+	err := r.DB.WithContext(ctx).Where("id = ? AND entrenador_id = ?", clienteID, entrenadorID).
+		First(&cliente).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return dominio.ErrEntrenadorInvalido
+		return false, nil
 	}
-	if err != nil {
-		return err
-	}
-	return r.DB.WithContext(ctx).Create(cliente).Error
+	return err == nil, err
 }

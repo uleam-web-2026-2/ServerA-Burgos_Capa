@@ -12,9 +12,9 @@ El MVP guarda un objetivo general como texto, pero no guarda diagnósticos, lesi
 
 La rutina empieza `pendiente`, pasa a `en_progreso` cuando el cliente inicia el plan y termina `completada` cuando finaliza el ciclo. Una rutina completada no se reinicia; el entrenador crea una nueva para conservar trazabilidad.
 
-## D4 Permisos frente a implementación en la entrega inicial
+## D4 Permisos frente a implementación
 
-La entrega inicial del Hito 2 implementaba tokens Bearer y autorización por rol en las rutas, pero todavía no vinculaba la sesión con un entrenador o cliente concreto. Esa limitación se cerró en Hito 3; ver la decisión de asociación por ID más abajo.
+El taller implementa tokens Bearer y autorización por rol en las rutas. La sesión todavía no está vinculada con un entrenador o cliente concreto: no se filtran registros por propietario. Por eso esta API sigue siendo de desarrollo y no debe recibir datos personales reales.
 
 ## Semana 7 · D1 · Qué nivel lleva cada ruta
 
@@ -65,7 +65,7 @@ Para enseñar el recorrido del `PATCH /rutinas/{id}`, abrir `internal/gymcoach/e
 
 ### D1 · Construcción en etapas
 
-La imagen compila la API con `golang:1.27` y ejecuta únicamente el binario
+La imagen compila la API con `golang:1.27.4` y ejecuta únicamente el binario
 estático en `gcr.io/distroless/static-debian13:nonroot`. Así las herramientas
 de compilación no forman parte de la imagen de ejecución. La imagen final
 `gymcoach:latest` midió 40,4 MB de uso en disco y 12,2 MB de contenido; la
@@ -86,7 +86,7 @@ por el PostgreSQL del host.
 
 ### D3 · Usuario de ejecución
 
-La imagen final usa el usuario `nonroot`; `docs/taller11/usuario.txt` registra
+La imagen final usa el usuario `nonroot`; `docs/talleres/taller11/usuario.txt` registra
 el UID `65532`. El proceso no necesita privilegios de root para atender la API.
 La imagen final expone el puerto `8080` y publica un puerto del host con
 `-p` como `-p 18081:8080`: el lado izquierdo es el puerto accesible desde Bruno
@@ -97,7 +97,7 @@ cuando `8080` ya estaba ocupado.
 ### D4 · Fechas en la respuesta
 
 La respuesta completa de `GET /rutinas/{id}` se guardó en
-`docs/taller11/peticiones.md`. No contiene campos de fecha ni hora, así que no
+`docs/talleres/taller11/peticiones.md`. No contiene campos de fecha ni hora, así que no
 hay una representación temporal que comparar entre la imagen local y
 Distroless; el posible efecto de la zona horaria no aplica al contrato actual.
 La línea base actual con `go run` sigue pendiente de repetición.
@@ -107,7 +107,7 @@ La línea base actual con `go run` sigue pendiente de repetición.
 Estas decisiones registran la configuración del Taller 11. El arranque
 desde tres bases vacías y la persistencia tras `down` se validaron localmente.
 La regresión HTTP de las seis peticiones pasó en la validación aislada descrita
-en `docs/taller11/peticiones.md`; falta la revisión cruzada.
+en `docs/talleres/taller11/peticiones.md`; falta la revisión cruzada.
 
 ### D5 · Red entre API y PostgreSQL
 
@@ -232,56 +232,30 @@ registros según los permisos concedidos y consumir secuencias. Las pruebas para
 confirmar esos límites siguen pendientes. El aislamiento no reemplaza
 validación, autorización por propietario ni tratamiento seguro de datos.
 
-## Hito 3 · Fase 1 · Asociación de cuentas y perfiles por ID
+## Semana 13 · los avisos en tiempo real
 
-Las cuentas autenticadas se vinculan a perfiles de entrenador o cliente mediante
-`usuario_id`, con índices únicos y claves foráneas que conservan el perfil al
-eliminar una cuenta (`ON DELETE SET NULL`). Los servicios de aplicación reciben
-el ID y rol de la sesión; las consultas y escrituras de clientes y rutinas se
-limitan al entrenador o cliente asociado. Un recurso de rutina ajeno se presenta
-como no encontrado.
+### D1 · Por qué WebSocket y no SSE ni sondeo
 
-La siembra asocia `luis` con el entrenador demo; `ana`, `Daniela Vera` y
-`Luis Mera` con sus perfiles cliente. La rutina demo de Ana y su perfil se crean
-si faltan. La migración no reasigna perfiles ya asociados a otra cuenta o a otro
-entrenador y falla explícitamente ante esos conflictos. Las claves y los datos
-de cuentas siguen siendo solo para demostración.
+- **Qué avisan y en qué sentido:** GymCoach avisa en tiempo real desde el servidor hacia el navegador del cliente dueño cuando cambia el estado de una rutina (`Aviso` con `tipo: "estado_cambiado"`, `id` y `estado` desde `ServicioRutinas.Cambiar` en `internal/gymcoach/aplicacion/rutinas.go`) y hacia las conexiones de entrenadores cuando se crea una rutina nueva (`tipo: "rutina_nueva"` desde `ServicioRutinas.Crear`).
+- **Por qué no basta sondeo ni SSE:** El sondeo periódico (`GET /rutinas/{id}`) retrasa la notificación hasta el siguiente intervalo y genera tráfico repetido sin cambios. Aunque estos avisos son unidireccionales (servidor → cliente), `EventSource` (SSE) está pensado para navegador y no admite fácilmente el mismo transporte en clientes futuros móviles o de escritorio ni reutilizar el canal para mensajes de ida y vuelta; WebSocket cuenta con soporte estándar multiplataforma.
+- **Qué cuesta WebSocket:** Mantener el mapa en memoria `Avisos.canales` protegido con `sync.Mutex` en `internal/gymcoach/avisos.go`, limpiar canales al desconectarse, aislar `/ws` fuera de `middleware.Timeout` en `main.go` usando `conn.CloseRead(context.Background())` para no cortar conexiones inactivas, y validar explícitamente el token en query y `OriginPatterns`.
 
-## Hito 3 · Fase 2 · Pagos desacoplados
+### D2 · Quién recibe cada aviso
 
-Se usa una clave idempotente como llave primaria de `pagos`. Solicitar un cobro
-abre una transacción que crea el pago pendiente y el mensaje `cobro_pedido`;
-una falla revierte ambos. La repetición del mismo pago reutiliza el registro y
-no publica otro mensaje. Una clave reutilizada con monto, moneda, descripción o
-usuario distintos responde conflicto.
+- **Llave del mapa y origen del dueño:** La llave de `Avisos.canales` (`map[string][]*suscripcionAviso` en `internal/gymcoach/avisos.go`) es `s.Nombre` (tomado del JWT en `Conectar`). El dueño de la rutina sale de `Rutina.ClienteID` y la relación `Rutina.Cliente.Nombre` obtenida en `ServicioRutinas.Cambiar` (`internal/gymcoach/aplicacion/rutinas.go`) después de confirmar que `ActualizarEstado` modificó la fila.
+- **Cómo coinciden:** Se mantuvieron las reglas del Hito 2 (el entrenador asigna `cliente_id` al crear en `POST /rutinas`) sin añadir un campo extra ni romper el `403` del entrenador en `PATCH /rutinas/{id}`, y en `internal/sesion/usuarios.go` (`Sembrar`) se agregaron cuentas `RolCliente` (`"Daniela Vera"` y `"Luis Mera"`) con el mismo nombre exacto que los perfiles sembrados en `internal/gymcoach/semilla.go`.
+- **Conexión lenta y dos copias de la API:** Cada suscripción usa un canal con buffer de 8 (`bufferAvisos = 8`) y envío no bloqueante (`select { case sub.ch <- aviso: default: }` en `enviarSinBloquear`): si una conexión está lenta, ese aviso se descarta sin bloquear `Enviar`, al `Mutex` ni a otras conexiones. Si hubiera dos copias de la API detrás de un balanceador, el mapa en memoria no se comparte entre procesos y los avisos quedarían solo en la instancia donde ocurrió la petición HTTP (compartirlos requiere un bus pub/sub externo, fuera de este taller).
 
-La API solo registra y consulta pagos; el cobro lo ejecuta un proceso
-`consumidor-pagos` separado. El proveedor real se mantendrá detrás de la
-interfaz `pagos.Proveedor`. El MVP usa un proveedor simulado que no mueve dinero
-ni recibe secretos de pasarela. Los mensajes fallidos se reintentan y pasan a
-`fallido` después de tres intentos.
+### D3 · El token en la dirección
 
-## Hito 3 · Fase 3 · Interpretación con IA
+- **Por qué `/ws` va fuera del guardia y el token se revisa antes de `Accept`:** La API `WebSocket` del navegador (`docs/talleres/taller13/pagina/index.html`) no permite enviar la cabecera `Authorization: Bearer ...` durante el handshake; si `/ws` pasara por `tokens.Autenticar` (`conSesion`), devolvería siempre `401 sin_token`. Por eso `main.go` registra `r.Get("/ws", avisos.Conectar)` fuera de `conSesion`, y `Conectar` valida `?token=` con `a.tokens.Leer` antes de llamar a `websocket.Accept`, respondiendo `401` (`sin_sesion` o `token_vencido`) sin abrir el socket.
+- **Para qué sirve el origen si ya hay token:** `OriginPatterns: []string{origenFront}` (`http://localhost:5173`, compartido con CORS en `main.go`) impide que un sitio ajeno en el navegador abra un WebSocket hacia la API local (protección contra CSWSH), rechazando con `403`.
+- **Dónde queda el token y qué pasa si vence:** Al viajar en la query (`/ws?token=...`), `middleware.Logger` de `chi` imprime la ruta completa al finalizar `Conectar` (cuando la conexión se cierra), por lo que cualquier log guardado en `docs/talleres/taller13/logs_avisos.txt` debe enmascarar el token antes de versionarse. Si el token vence (`Duracion = 1h` en `internal/sesion/tokens.go`) mientras el socket sigue abierto, la conexión continúa viva porque `Leer` solo corre en el handshake; nuevas peticiones HTTP o una reconexión a `/ws` fallarán con `401`.
 
-La lógica de interpretación usa la interfaz `ia.Modelo`; HTTP conoce el
-contrato de entrada y salida, pero no la API concreta de Gemini ni Groq.
-`PROVEEDOR_IA` selecciona el adaptador al iniciar. El modo `simulado` permite
-desarrollar sin credenciales ni costos. Gemini y Groq requieren sus claves por
-variables de entorno y pueden usar modelos diferentes según configuración.
+## Semana 13 · reto: lo nuevo, al negocio
 
-Las solicitudes están limitadas por usuario y minuto. Los proveedores externos
-tienen timeout configurable; errores de conexión, timeout o respuestas
-temporales se traducen a `503`. El texto se limita a 4000 caracteres y no debe
-contener datos personales o médicos. Las claves no se incluyen en código,
-Dockerfiles, documentación ni evidencias.
+### D4 · Cómo sabe a quién avisar
 
-## Hito 3 · Fase 4 · Servidor MCP
-
-MCP usa JSON-RPC 2.0 en `POST /mcp`. El servidor expone exactamente cuatro
-herramientas de negocio: listar/crear clientes y listar/crear rutinas. No
-expone repositorios ni construye consultas SQL.
-
-Cada llamada requiere el mismo ID y rol que las rutas HTTP. El token puede ir
-en Bearer o en `?token=` para clientes que no permiten cabeceras; los logs
-continuarán usando la redacción central. Los argumentos pasan por validación y
-los errores de aplicación se traducen a códigos JSON-RPC negativos.
+- **De dónde sale el rol de cada conexión:** De `s.Rol` contenido en el JWT validado por `a.tokens.Leer` durante `Conectar` (`internal/gymcoach/avisos.go`), almacenado en cada `suscripcionAviso` dentro de `Avisos.canales`.
+- **Dónde se decide qué rol se entera y por qué:** Se decide en `Avisos.AvisarCreacion` (`internal/gymcoach/avisos.go`, capa de transporte), filtrando `sub.rol == sesion.RolEntrenador` y `nombre != excluir`. El servicio `ServicioRutinas.Crear` (`internal/gymcoach/aplicacion/rutinas.go`) solo invoca `AvisadorCreacion.AvisarCreacion(creadoPor, Aviso{Tipo: "rutina_nueva", ID: rutina.ID, Estado: rutina.Estado})` después de persistir la rutina, manteniendo la capa de aplicación desacoplada de WebSocket y de los roles del sistema.
+- **Si cambian el rol con la conexión abierta:** Como la API no reconsulta `usuarios` mientras el WebSocket está abierto ni reevalúa el rol en cada evento, la conexión conserva el rol del token con el que abrió el handshake hasta cerrarse o reconectarse con un token nuevo.

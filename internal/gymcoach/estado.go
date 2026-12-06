@@ -2,11 +2,13 @@ package gymcoach
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 
 	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/gymcoach/aplicacion"
 	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/gymcoach/dominio"
 	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/respuesta"
+	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/sesion"
 )
 
 // cambiarEstado: PATCH /rutinas/{id} con el cuerpo {"estado": "..."}.
@@ -20,9 +22,8 @@ func (m *Manejador) cambiarEstado(w http.ResponseWriter, r *http.Request) {
 	var pedido struct {
 		Estado string `json:"estado"`
 	}
-	if err := decodificar(r, &pedido); err != nil {
-		respuesta.Error(w, http.StatusBadRequest, "json_invalido",
-			"El cuerpo debe ser un único JSON válido con campos conocidos")
+	if err := decodificar(w, r, &pedido); err != nil {
+		responderErrorJSON(w, err, "El cuerpo debe ser un único JSON válido con campos conocidos")
 		return
 	}
 	if !dominio.EstadoValido(pedido.Estado) {
@@ -35,13 +36,31 @@ func (m *Manejador) cambiarEstado(w http.ResponseWriter, r *http.Request) {
 			"No se pudo cambiar el estado de la rutina")
 		return
 	}
+	identidad, ok := sesion.De(r)
+	if !ok || identidad.ClienteID == 0 {
+		respuesta.Error(w, http.StatusForbidden, "cliente_no_vinculado", "La cuenta no tiene un perfil de cliente asociado")
+		return
+	}
+	actual, err := m.ServicioRutinas.Obtener(r.Context(), id)
+	if errors.Is(err, dominio.ErrRutinaNoEncontrada) {
+		respuesta.Error(w, http.StatusNotFound, "no_encontrada", "Rutina no encontrada")
+		return
+	}
+	if err != nil {
+		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo buscar la rutina")
+		return
+	}
+	if !rutinaVisiblePara(actual, identidad) {
+		respuesta.Error(w, http.StatusNotFound, "no_encontrada", "Rutina no encontrada")
+		return
+	}
 
 	actor, ok := actorDePeticion(r)
 	if !ok {
 		respuesta.Error(w, http.StatusUnauthorized, "sin_sesion", "se requiere una sesión válida")
 		return
 	}
-	rutina, err := m.ServicioRutinas.Cambiar(r.Context(), actor, id, pedido.Estado)
+	rutina, err := m.ServicioRutinas.CambiarPropia(r.Context(), actor, id, pedido.Estado)
 	var transicionProhibida *aplicacion.TransicionProhibidaError
 	switch {
 	case errors.Is(err, dominio.ErrRutinaNoEncontrada):
@@ -67,5 +86,6 @@ func (m *Manejador) cambiarEstado(w http.ResponseWriter, r *http.Request) {
 		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo cambiar el estado de la rutina")
 		return
 	}
+	slog.Info("rutina_estado_cambiado", "usuario", identidad.Nombre, "rol", identidad.Rol, "rutina_id", id, "estado", rutina.Estado, "resultado", "ok")
 	respuesta.Exito(w, http.StatusOK, rutina)
 }

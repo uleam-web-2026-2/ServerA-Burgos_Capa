@@ -12,9 +12,13 @@ type Rutinas struct {
 	DB *gorm.DB
 }
 
-func (r *Rutinas) ListarRutinas(ctx context.Context, estado string) ([]dominio.Rutina, error) {
+func (r *Rutinas) ListarRutinas(ctx context.Context, estado string, entrenadorID uint) ([]dominio.Rutina, error) {
 	var rutinas []dominio.Rutina
 	query := r.DB.WithContext(ctx).Preload("Cliente").Order("id ASC")
+	if entrenadorID != 0 {
+		query = query.Where("cliente_id IN (?)",
+			r.DB.WithContext(ctx).Table("clientes").Select("id").Where("entrenador_id = ?", entrenadorID))
+	}
 	if estado != "" {
 		query = query.Where("estado = ?", estado)
 	}
@@ -92,7 +96,7 @@ func (r *Rutinas) EliminarRutina(ctx context.Context, id uint) (int64, error) {
 }
 
 func (r *Rutinas) ListarRutinasPropias(ctx context.Context, actor dominio.Actor, estado string) ([]dominio.Rutina, error) {
-	if actor.Rol != dominio.RolEntrenador || actor.UsuarioID == 0 {
+	if !actorValido(actor, dominio.RolEntrenador) {
 		return nil, dominio.ErrPermisoDenegado
 	}
 	var rutinas []dominio.Rutina
@@ -105,17 +109,20 @@ func (r *Rutinas) ListarRutinasPropias(ctx context.Context, actor dominio.Actor,
 }
 
 func (r *Rutinas) CrearRutinaPropia(ctx context.Context, actor dominio.Actor, rutina *dominio.Rutina) error {
-	if actor.Rol != dominio.RolEntrenador || actor.UsuarioID == 0 {
+	if !actorValido(actor, dominio.RolEntrenador) {
 		return dominio.ErrPermisoDenegado
 	}
-	if err := r.clienteDelEntrenador(ctx, actor.UsuarioID, rutina.ClienteID); err != nil {
+	if err := r.clienteDelEntrenador(ctx, actor.EntrenadorID, rutina.ClienteID); err != nil {
 		return err
 	}
 	return r.DB.WithContext(ctx).Create(rutina).Error
 }
 
 func (r *Rutinas) ObtenerRutinaPropia(ctx context.Context, actor dominio.Actor, id uint) (dominio.Rutina, error) {
-	if actor.UsuarioID == 0 || (actor.Rol != dominio.RolEntrenador && actor.Rol != dominio.RolCliente) {
+	if actor.UsuarioID == 0 ||
+		(actor.Rol == dominio.RolEntrenador && actor.EntrenadorID == 0) ||
+		(actor.Rol == dominio.RolCliente && actor.ClienteID == 0) ||
+		(actor.Rol != dominio.RolEntrenador && actor.Rol != dominio.RolCliente) {
 		return dominio.Rutina{}, dominio.ErrPermisoDenegado
 	}
 	var rutina dominio.Rutina
@@ -130,19 +137,16 @@ func (r *Rutinas) ObtenerRutinaPropia(ctx context.Context, actor dominio.Actor, 
 }
 
 func (r *Rutinas) ActualizarRutinaPropia(ctx context.Context, actor dominio.Actor, id uint, cambios dominio.Rutina) (dominio.Rutina, error) {
-	if actor.Rol != dominio.RolEntrenador || actor.UsuarioID == 0 {
+	if !actorValido(actor, dominio.RolEntrenador) {
 		return dominio.Rutina{}, dominio.ErrPermisoDenegado
 	}
-	if err := r.clienteDelEntrenador(ctx, actor.UsuarioID, cambios.ClienteID); err != nil {
+	if err := r.clienteDelEntrenador(ctx, actor.EntrenadorID, cambios.ClienteID); err != nil {
 		return dominio.Rutina{}, err
 	}
 
-	entrenadores := r.DB.WithContext(ctx).Model(&dominio.Entrenador{}).
-		Select("id").
-		Where("usuario_id = ?", actor.UsuarioID)
 	resultado := r.rutinasDelActor(ctx, actor).
 		Where("rutinas.id = ?", id).
-		Where("EXISTS (SELECT 1 FROM clientes WHERE clientes.id = ? AND clientes.entrenador_id IN (?) AND clientes.deleted_at IS NULL)", cambios.ClienteID, entrenadores).
+		Where("EXISTS (SELECT 1 FROM clientes WHERE clientes.id = ? AND clientes.entrenador_id = ? AND clientes.deleted_at IS NULL)", cambios.ClienteID, actor.EntrenadorID).
 		Updates(map[string]any{
 			"titulo":      cambios.Titulo,
 			"descripcion": cambios.Descripcion,
@@ -159,7 +163,7 @@ func (r *Rutinas) ActualizarRutinaPropia(ctx context.Context, actor dominio.Acto
 }
 
 func (r *Rutinas) EliminarRutinaPropia(ctx context.Context, actor dominio.Actor, id uint) (int64, error) {
-	if actor.Rol != dominio.RolEntrenador || actor.UsuarioID == 0 {
+	if !actorValido(actor, dominio.RolEntrenador) {
 		return 0, dominio.ErrPermisoDenegado
 	}
 	resultado := r.rutinasDelActor(ctx, actor).Where("rutinas.id = ?", id).Delete(&dominio.Rutina{})
@@ -167,7 +171,7 @@ func (r *Rutinas) EliminarRutinaPropia(ctx context.Context, actor dominio.Actor,
 }
 
 func (r *Rutinas) ActualizarEstadoPropia(ctx context.Context, actor dominio.Actor, id uint, estadoActual, nuevoEstado string) (int64, error) {
-	if actor.Rol != dominio.RolCliente || actor.UsuarioID == 0 {
+	if !actorValido(actor, dominio.RolCliente) {
 		return 0, dominio.ErrPermisoDenegado
 	}
 	resultado := r.rutinasDelActor(ctx, actor).
@@ -180,33 +184,38 @@ func (r *Rutinas) rutinasDelActor(ctx context.Context, actor dominio.Actor) *gor
 	query := r.DB.WithContext(ctx).Model(&dominio.Rutina{})
 	switch actor.Rol {
 	case dominio.RolCliente:
-		clientes := r.DB.WithContext(ctx).Model(&dominio.Cliente{}).
-			Select("id").
-			Where("usuario_id = ?", actor.UsuarioID)
-		return query.Where("rutinas.cliente_id IN (?)", clientes)
+		return query.Where("rutinas.cliente_id = ?", actor.ClienteID)
 	case dominio.RolEntrenador:
-		entrenadores := r.DB.WithContext(ctx).Model(&dominio.Entrenador{}).
-			Select("id").
-			Where("usuario_id = ?", actor.UsuarioID)
 		clientes := r.DB.WithContext(ctx).Model(&dominio.Cliente{}).
 			Select("id").
-			Where("entrenador_id IN (?)", entrenadores)
+			Where("entrenador_id = ?", actor.EntrenadorID)
 		return query.Where("rutinas.cliente_id IN (?)", clientes)
 	default:
 		return query.Where("1 = 0")
 	}
 }
 
-func (r *Rutinas) clienteDelEntrenador(ctx context.Context, usuarioID, clienteID uint) error {
-	entrenadores := r.DB.WithContext(ctx).Model(&dominio.Entrenador{}).
-		Select("id").
-		Where("usuario_id = ?", usuarioID)
+func (r *Rutinas) clienteDelEntrenador(ctx context.Context, entrenadorID, clienteID uint) error {
 	var cliente dominio.Cliente
 	err := r.DB.WithContext(ctx).
-		Where("id = ? AND entrenador_id IN (?)", clienteID, entrenadores).
+		Where("id = ? AND entrenador_id = ?", clienteID, entrenadorID).
 		First(&cliente).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return dominio.ErrClienteInvalido
 	}
 	return err
+}
+
+func actorValido(actor dominio.Actor, rol string) bool {
+	if actor.UsuarioID == 0 || actor.Rol != rol {
+		return false
+	}
+	switch rol {
+	case dominio.RolEntrenador:
+		return actor.EntrenadorID != 0
+	case dominio.RolCliente:
+		return actor.ClienteID != 0
+	default:
+		return false
+	}
 }
