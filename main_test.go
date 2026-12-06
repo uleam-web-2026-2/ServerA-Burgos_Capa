@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -9,6 +11,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+
+	appmiddleware "github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/middleware"
 )
 
 func TestCORSOrigenPermitidoYPreflight(t *testing.T) {
@@ -65,17 +69,26 @@ func TestCORSOrigenPermitidoYPreflight(t *testing.T) {
 }
 
 func TestURIDeRegistroNoExponeTokenDeQuery(t *testing.T) {
+	var registros bytes.Buffer
+	loggerAnterior := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&registros, nil)))
+	defer slog.SetDefault(loggerAnterior)
+
 	for _, ruta := range []string{
 		"/ws?token=secreto-de-prueba&vista=avisos",
 		"/ws?TOKEN=secreto-mayusculas",
 	} {
 		req := httptest.NewRequest(http.MethodGet, ruta, nil)
-		uri := uriParaRegistro(req)
-		if strings.Contains(uri, "secreto-") {
-			t.Fatalf("el URI de registro expuso el token: %q", uri)
+		registros.Reset()
+		handler := appmiddleware.Registro(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		}))
+		handler.ServeHTTP(httptest.NewRecorder(), req)
+		if strings.Contains(registros.String(), "secreto-") {
+			t.Fatalf("el registro expuso el token: %s", registros.String())
 		}
-		if !strings.Contains(uri, "%5Bredacted%5D") {
-			t.Fatalf("el URI no contiene una redacción: %q", uri)
+		if !strings.Contains(registros.String(), `"ruta":"/ws"`) {
+			t.Fatalf("el registro no contiene únicamente la ruta: %s", registros.String())
 		}
 	}
 }
