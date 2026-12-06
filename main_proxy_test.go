@@ -16,6 +16,12 @@ func TestIPSolicitanteNoConfiaEnXForwardedForSinProxyConfiable(t *testing.T) {
 	}
 }
 
+func TestDireccionRemotaAceptaIPSinPuerto(t *testing.T) {
+	if ip := direccionRemota("203.0.113.8").String(); ip != "203.0.113.8" {
+		t.Fatalf("IP remota inesperada: %q", ip)
+	}
+}
+
 func TestIPSolicitanteRecorreCadenaDeProxiesConfiables(t *testing.T) {
 	req := httptest.NewRequest("GET", "/", nil)
 	req.RemoteAddr = "10.0.0.5:443"

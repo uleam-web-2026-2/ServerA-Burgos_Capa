@@ -216,7 +216,7 @@ func ipSolicitante(r *http.Request, proxies []netip.Prefix) string {
 func direccionRemota(valor string) netip.Addr {
 	host, _, err := net.SplitHostPort(valor)
 	if err != nil {
-		host = strings.Trim(value, "[]")
+		host = strings.Trim(valor, "[]")
 	}
 	direccion, err := netip.ParseAddr(host)
 	if err != nil {
