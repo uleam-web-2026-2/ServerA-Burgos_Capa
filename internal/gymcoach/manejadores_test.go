@@ -75,3 +75,25 @@ func TestTransicionesDeRutina(t *testing.T) {
 		})
 	}
 }
+
+func TestClienteNoPuedeActualizarElPerfilDeOtroCliente(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPut, "/clientes/1", strings.NewReader(
+		`{"nombre":"Dana","correo":"dana@example.test","objetivo":"Fuerza"}`,
+	))
+	rec := httptest.NewRecorder()
+	enrutadorCon(dominio.RolCliente).ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("se esperaba %d y llegó %d con cuerpo %s", http.StatusForbidden, rec.Code, rec.Body.String())
+	}
+}
+
+func TestActualizarClienteRechazaCorreoInvalidoAntesDeAccederAlServicio(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPut, "/clientes/1", strings.NewReader(
+		`{"nombre":"Dana","correo":"correo-invalido","objetivo":"Fuerza"}`,
+	))
+	rec := httptest.NewRecorder()
+	enrutadorCon(dominio.RolEntrenador).ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("se esperaba %d y llegó %d con cuerpo %s", http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+	}
+}

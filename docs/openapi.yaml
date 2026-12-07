@@ -109,11 +109,61 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /clientes/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    put:
+      operationId: actualizarCliente
+      summary: Actualiza el perfil de un cliente propio
+      description: Solo el entrenador responsable puede modificar el nombre, correo y objetivo del cliente.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ActualizacionCliente"
+      responses:
+        "200":
+          description: Perfil de cliente actualizado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaCliente"
+        "400":
+          description: JSON inválido o campos desconocidos
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          description: Cliente no encontrado o no asignado a este entrenador
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: El correo ya está registrado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "422":
+          description: Nombre, correo o objetivo inválido
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /rutinas:
     get:
       operationId: listarRutinas
       summary: Lista rutinas con su cliente
-      description: Solo muestra rutinas de clientes asociados al entrenador autenticado.
+      description: El cliente autenticado ve sus rutinas; el entrenador ve las rutinas de sus clientes asignados.
       parameters:
         - name: estado
           in: query
@@ -427,6 +477,101 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /plantillas:
+    get:
+      operationId: listarPlantillas
+      summary: Lista las plantillas propias del entrenador
+      description: Solo devuelve plantillas creadas por el entrenador autenticado.
+      responses:
+        "200":
+          description: Plantillas con sus ejercicios prescritos
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaListaPlantillas"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+    post:
+      operationId: crearPlantilla
+      summary: Crea una plantilla reutilizable de rutina
+      description: La plantilla y todos sus ejercicios se guardan en una sola transacción.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NuevaPlantillaRutina"
+      responses:
+        "201":
+          description: Plantilla creada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaPlantilla"
+        "400":
+          description: JSON inválido o campos desconocidos
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "422":
+          description: Datos inválidos o ejercicios inexistentes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /plantillas/{id}/asignar:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    post:
+      operationId: asignarPlantilla
+      summary: Asigna una copia de la plantilla a un cliente propio
+      description: Crea una rutina independiente con una copia de los ejercicios de la plantilla.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AsignarPlantillaRutina"
+      responses:
+        "201":
+          description: Rutina creada para el cliente
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaRutina"
+        "400":
+          description: ID o JSON inválido
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          description: Plantilla no encontrada o no accesible
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "422":
+          description: Cliente inválido o no asignado a este entrenador
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /rutinas/{id}/ejercicios:
     parameters:
       - $ref: "#/components/parameters/ID"
@@ -550,6 +695,22 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /mi/progreso:
+    get:
+      operationId: verMiProgreso
+      summary: Consulta el historial de entrenamiento propio
+      description: Solo el cliente autenticado puede consultar sus resultados.
+      responses:
+        "200":
+          description: Historial de resultados del cliente autenticado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaListaResultados"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
   /clientes/{id}/progreso:
     parameters:
       - $ref: "#/components/parameters/ID"
@@ -574,10 +735,65 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /clientes/{id}/progreso/{resultadoID}/comentarios:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      - name: resultadoID
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+    post:
+      operationId: comentarResultado
+      summary: Deja una observación en el progreso de un cliente propio
+      description: Solo el entrenador responsable del cliente puede crear comentarios en sus resultados.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NuevoComentarioEntrenador"
+      responses:
+        "201":
+          description: Comentario guardado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaComentario"
+        "400":
+          description: ID o JSON inválido
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          description: Resultado no encontrado o no accesible
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "422":
+          description: Comentario vacío o demasiado extenso
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /registro:
     post:
-      operationId: registrarCliente
-      summary: Registra un cliente y crea su sesión
+      operationId: registrarPerfil
+      summary: Registra un cliente o entrenador y crea su sesión
       security: []
       requestBody:
         required: true
@@ -587,7 +803,7 @@ paths:
               $ref: "#/components/schemas/NuevoRegistro"
       responses:
         "201":
-          description: Cliente registrado con token de sesión
+          description: Perfil registrado con token de sesión
           content:
             application/json:
               schema:
@@ -607,7 +823,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "422":
-          description: Datos de registro inválidos
+          description: Datos de registro inválidos o rol distinto de cliente/entrenador
           content:
             application/json:
               schema:
@@ -983,6 +1199,10 @@ components:
           type: string
           minLength: 6
           format: password
+        rol:
+          type: string
+          enum: [cliente, entrenador]
+          default: cliente
         objetivo:
           type: string
         origen:
@@ -1000,15 +1220,31 @@ components:
           type: boolean
           const: true
         datos:
-          type: object
-          required: [token, cliente]
-          properties:
-            token:
-              type: string
-            cliente:
-              $ref: "#/components/schemas/Cliente"
-            cupon:
-              type: string
+          oneOf:
+            - type: object
+              required: [token, rol, cliente]
+              properties:
+                token:
+                  type: string
+                rol:
+                  type: string
+                  const: cliente
+                cliente:
+                  $ref: "#/components/schemas/Cliente"
+                cupon:
+                  type: string
+            - type: object
+              required: [token, rol, entrenador]
+              properties:
+                token:
+                  type: string
+                rol:
+                  type: string
+                  const: entrenador
+                entrenador:
+                  $ref: "#/components/schemas/Entrenador"
+                cupon:
+                  type: string
     NuevaLlegadaEmbudo:
       type: object
       additionalProperties: false
@@ -1255,6 +1491,20 @@ components:
         entrenador_id:
           type: integer
           minimum: 1
+    ActualizacionCliente:
+      type: object
+      additionalProperties: false
+      required: [nombre, correo, objetivo]
+      properties:
+        nombre:
+          type: string
+          minLength: 1
+        correo:
+          type: string
+          format: email
+        objetivo:
+          type: string
+          minLength: 1
     NuevaRutina:
       type: object
       additionalProperties: false
@@ -1345,6 +1595,70 @@ components:
           minimum: 0
         notas:
           type: string
+    EjercicioPlantillaEntrada:
+      type: object
+      additionalProperties: false
+      required: [ejercicio_id, dia, series, repeticiones, rango_rpe, descanso_seg]
+      properties:
+        ejercicio_id:
+          type: integer
+          minimum: 1
+        dia:
+          type: integer
+          minimum: 1
+          maximum: 7
+        series:
+          type: integer
+          minimum: 1
+        repeticiones:
+          type: integer
+          minimum: 1
+        rango_rpe:
+          type: string
+          minLength: 1
+        descanso_seg:
+          type: integer
+          minimum: 0
+        notas:
+          type: string
+    NuevaPlantillaRutina:
+      type: object
+      additionalProperties: false
+      required: [titulo, descripcion, dias_semana, ejercicios]
+      properties:
+        titulo:
+          type: string
+          minLength: 1
+        descripcion:
+          type: string
+          minLength: 1
+        dias_semana:
+          type: integer
+          minimum: 1
+          maximum: 7
+        ejercicios:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/EjercicioPlantillaEntrada"
+    AsignarPlantillaRutina:
+      type: object
+      additionalProperties: false
+      required: [cliente_id]
+      properties:
+        cliente_id:
+          type: integer
+          minimum: 1
+    NuevoComentarioEntrenador:
+      type: object
+      additionalProperties: false
+      required: [texto]
+      properties:
+        texto:
+          type: string
+          minLength: 1
+          maxLength: 2000
     NuevoResultadoEntrenamiento:
       type: object
       additionalProperties: false
@@ -1434,6 +1748,69 @@ components:
           type: string
         notas:
           type: string
+        comentarios:
+          type: array
+          items:
+            $ref: "#/components/schemas/ComentarioEntrenamiento"
+    PlantillaRutina:
+      type: object
+      required: [id, entrenador_id, titulo, descripcion, dias_semana]
+      properties:
+        id:
+          type: integer
+        entrenador_id:
+          type: integer
+        titulo:
+          type: string
+        descripcion:
+          type: string
+        dias_semana:
+          type: integer
+        ejercicios:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlantillaRutinaEjercicio"
+    PlantillaRutinaEjercicio:
+      type: object
+      required: [id, plantilla_id, ejercicio_id, dia, series, repeticiones, rango_rpe, descanso_seg]
+      properties:
+        id:
+          type: integer
+        plantilla_id:
+          type: integer
+        ejercicio_id:
+          type: integer
+        ejercicio:
+          $ref: "#/components/schemas/Ejercicio"
+        dia:
+          type: integer
+        series:
+          type: integer
+        repeticiones:
+          type: integer
+        rango_rpe:
+          type: string
+        descanso_seg:
+          type: integer
+        notas:
+          type: string
+    ComentarioEntrenamiento:
+      type: object
+      required: [id, resultado_entrenamiento_id, entrenador_id, texto]
+      properties:
+        id:
+          type: integer
+        resultado_entrenamiento_id:
+          type: integer
+        entrenador_id:
+          type: integer
+        entrenador:
+          $ref: "#/components/schemas/Entrenador"
+        texto:
+          type: string
+        created_at:
+          type: string
+          format: date-time
     Entrenador:
       type: object
       additionalProperties: false
@@ -1604,6 +1981,35 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/RutinaEjercicio"
+    RespuestaPlantilla:
+      type: object
+      required: [ok, datos]
+      properties:
+        ok:
+          type: boolean
+          const: true
+        datos:
+          $ref: "#/components/schemas/PlantillaRutina"
+    RespuestaListaPlantillas:
+      type: object
+      required: [ok, datos]
+      properties:
+        ok:
+          type: boolean
+          const: true
+        datos:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlantillaRutina"
+    RespuestaComentario:
+      type: object
+      required: [ok, datos]
+      properties:
+        ok:
+          type: boolean
+          const: true
+        datos:
+          $ref: "#/components/schemas/ComentarioEntrenamiento"
     RespuestaResultadoEntrenamiento:
       type: object
       required: [ok, datos]

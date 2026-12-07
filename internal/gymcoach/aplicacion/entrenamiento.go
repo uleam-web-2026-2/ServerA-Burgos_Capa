@@ -2,10 +2,14 @@ package aplicacion
 
 import (
 	"context"
+	"errors"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/gymcoach/dominio"
 )
+
+var ErrComentarioInvalido = errors.New("comentario inválido")
 
 // RepositorioEntrenamiento abstrae la persistencia de ejercicios, asignaciones y resultados.
 type RepositorioEntrenamiento interface {
@@ -23,6 +27,10 @@ type RepositorioEntrenamiento interface {
 // ServicioEntrenamiento coordina catálogo de ejercicios, planificación y resultados.
 type ServicioEntrenamiento struct {
 	repositorio RepositorioEntrenamiento
+}
+
+type repositorioComentarios interface {
+	CrearComentarioEntrenador(context.Context, dominio.Actor, uint, uint, string) (dominio.ComentarioEntrenamiento, error)
 }
 
 func NuevoServicioEntrenamiento(repositorio RepositorioEntrenamiento) *ServicioEntrenamiento {
@@ -109,4 +117,26 @@ func (s *ServicioEntrenamiento) RegistrarResultado(ctx context.Context, rutinaID
 
 func (s *ServicioEntrenamiento) ListarProgresoCliente(ctx context.Context, clienteID uint) ([]dominio.ResultadoEntrenamiento, error) {
 	return s.repositorio.ListarProgresoCliente(ctx, clienteID)
+}
+
+func (s *ServicioEntrenamiento) ListarProgresoPropio(ctx context.Context, actor dominio.Actor) ([]dominio.ResultadoEntrenamiento, error) {
+	if !actorValido(actor, dominio.RolCliente) {
+		return nil, dominio.ErrPermisoDenegado
+	}
+	return s.repositorio.ListarProgresoCliente(ctx, actor.ClienteID)
+}
+
+func (s *ServicioEntrenamiento) CrearComentarioPropio(ctx context.Context, actor dominio.Actor, clienteID, resultadoID uint, texto string) (dominio.ComentarioEntrenamiento, error) {
+	if !actorValido(actor, dominio.RolEntrenador) {
+		return dominio.ComentarioEntrenamiento{}, dominio.ErrPermisoDenegado
+	}
+	texto = strings.TrimSpace(texto)
+	if clienteID == 0 || resultadoID == 0 || texto == "" || utf8.RuneCountInString(texto) > 2000 {
+		return dominio.ComentarioEntrenamiento{}, ErrComentarioInvalido
+	}
+	repo, ok := s.repositorio.(repositorioComentarios)
+	if !ok {
+		return dominio.ComentarioEntrenamiento{}, errors.New("el repositorio no admite comentarios de entrenador")
+	}
+	return repo.CrearComentarioEntrenador(ctx, actor, clienteID, resultadoID, texto)
 }

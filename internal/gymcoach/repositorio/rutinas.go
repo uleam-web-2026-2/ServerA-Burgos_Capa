@@ -96,7 +96,7 @@ func (r *Rutinas) EliminarRutina(ctx context.Context, id uint) (int64, error) {
 }
 
 func (r *Rutinas) ListarRutinasPropias(ctx context.Context, actor dominio.Actor, estado string) ([]dominio.Rutina, error) {
-	if !actorValido(actor, dominio.RolEntrenador) {
+	if !actorValido(actor, dominio.RolEntrenador) && !actorValido(actor, dominio.RolCliente) {
 		return nil, dominio.ErrPermisoDenegado
 	}
 	var rutinas []dominio.Rutina

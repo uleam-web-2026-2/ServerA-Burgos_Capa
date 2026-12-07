@@ -23,6 +23,7 @@ type Manejador struct {
 	ServicioClientes      *aplicacion.ServicioClientes
 	ServicioRutinas       *aplicacion.ServicioRutinas
 	ServicioEntrenamiento *aplicacion.ServicioEntrenamiento
+	ServicioPlantillas    *aplicacion.ServicioPlantillas
 	ServicioRegistro      *aplicacion.ServicioRegistro
 	ServicioPagos         *aplicacion.ServicioPagos
 	ServicioReportes      *aplicacion.ServicioReportes
@@ -37,6 +38,7 @@ func (m *Manejador) Rutas(r chi.Router, tokens *sesion.Tokens) {
 
 	// Nivel 2 · Con sesión: antes del manejador corre el guardia.
 	conSesion := r.With(tokens.Autenticar)
+	conSesion.Get("/rutinas", m.listarRutinas)
 	conSesion.Get("/rutinas/{id}", m.verRutina)
 	conSesion.Get("/ejercicios", m.listarEjercicios)
 	conSesion.Get("/rutinas/{id}/ejercicios", m.listarEjerciciosRutina)
@@ -45,17 +47,22 @@ func (m *Manejador) Rutas(r chi.Router, tokens *sesion.Tokens) {
 	soloEntrenador := conSesion.With(sesion.SoloRol(sesion.RolEntrenador))
 	soloEntrenador.Get("/clientes", m.listarClientes)
 	soloEntrenador.Post("/clientes", m.crearCliente)
-	soloEntrenador.Get("/rutinas", m.listarRutinas)
+	soloEntrenador.Put("/clientes/{id}", m.actualizarCliente)
 	soloEntrenador.Post("/rutinas", m.crearRutina)
 	soloEntrenador.Put("/rutinas/{id}", m.actualizarRutina)
 	soloEntrenador.Delete("/rutinas/{id}", m.borrarRutina)
 	soloEntrenador.Post("/ejercicios", m.crearEjercicio)
 	soloEntrenador.Post("/rutinas/{id}/ejercicios", m.asignarEjercicioRutina)
 	soloEntrenador.Get("/clientes/{id}/progreso", m.verProgresoCliente)
+	soloEntrenador.Post("/clientes/{id}/progreso/{resultadoID}/comentarios", m.crearComentarioEntrenador)
+	soloEntrenador.Get("/plantillas", m.listarPlantillas)
+	soloEntrenador.Post("/plantillas", m.crearPlantilla)
+	soloEntrenador.Post("/plantillas/{id}/asignar", m.asignarPlantilla)
 	soloEntrenador.Post("/graphql", m.manejarGraphQL)
 
 	// Nivel 3 · Solo clientes: el cambio de estado es de quien sigue la rutina.
 	soloCliente := conSesion.With(sesion.SoloRol(sesion.RolCliente))
+	soloCliente.Get("/mi/progreso", m.verMiProgreso)
 	soloCliente.Patch("/rutinas/{id}", m.cambiarEstado)
 	soloCliente.Post("/rutinas/{id}/resultados", m.registrarResultado)
 	soloCliente.Post("/ordenes-pago", m.iniciarPago)
@@ -164,6 +171,55 @@ func (m *Manejador) crearCliente(w http.ResponseWriter, r *http.Request) {
 	respuesta.Exito(w, http.StatusCreated, creado)
 }
 
+func (m *Manejador) actualizarCliente(w http.ResponseWriter, r *http.Request) {
+	id, ok := idDeRuta(w, r)
+	if !ok {
+		return
+	}
+	var entrada aplicacion.ClienteActualizacion
+	if err := decodificar(w, r, &entrada); err != nil {
+		responderErrorJSON(w, err, "El cuerpo debe ser un único JSON válido con campos conocidos")
+		return
+	}
+	entrada.Nombre = strings.TrimSpace(entrada.Nombre)
+	entrada.Correo = strings.TrimSpace(entrada.Correo)
+	entrada.Objetivo = strings.TrimSpace(entrada.Objetivo)
+	if entrada.Nombre == "" || entrada.Objetivo == "" || !strings.Contains(entrada.Correo, "@") {
+		respuesta.Error(w, http.StatusUnprocessableEntity, "datos_cliente_invalidos", "Nombre, correo válido y objetivo son obligatorios")
+		return
+	}
+	identidad, ok := sesion.De(r)
+	if !ok || identidad.EntrenadorID == 0 {
+		respuesta.Error(w, http.StatusForbidden, "entrenador_no_vinculado", "La cuenta no tiene un perfil de entrenador asociado")
+		return
+	}
+	if m.ServicioClientes == nil {
+		respuesta.Error(w, http.StatusInternalServerError, "servicio_no_configurado", "No se pudo actualizar el cliente")
+		return
+	}
+	actor, _ := actorDePeticion(r)
+	actualizado, err := m.ServicioClientes.ActualizarPropio(r.Context(), actor, id, entrada)
+	switch {
+	case errors.Is(err, aplicacion.ErrDatosClienteInvalidos):
+		respuesta.Error(w, http.StatusUnprocessableEntity, "datos_cliente_invalidos", "Nombre, correo válido y objetivo son obligatorios")
+		return
+	case errors.Is(err, dominio.ErrPermisoDenegado):
+		respuesta.Error(w, http.StatusForbidden, "entrenador_no_autorizado", "Solo puede actualizar clientes de su perfil")
+		return
+	case errors.Is(err, dominio.ErrClienteInvalido):
+		respuesta.Error(w, http.StatusNotFound, "cliente_no_encontrado", "Cliente no encontrado")
+		return
+	case errors.Is(err, dominio.ErrClienteNoGuardado):
+		respuesta.Error(w, http.StatusConflict, "correo_existente", "No se pudo actualizar el cliente; verifique que el correo no esté registrado")
+		return
+	case err != nil:
+		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo actualizar el cliente")
+		return
+	}
+	slog.Info("cliente_actualizado", "usuario", identidad.Nombre, "rol", identidad.Rol, "cliente_id", actualizado.ID, "resultado", "ok")
+	respuesta.Exito(w, http.StatusOK, actualizado)
+}
+
 func (m *Manejador) listarClientes(w http.ResponseWriter, r *http.Request) {
 	identidad, ok := sesion.De(r)
 	if !ok || identidad.EntrenadorID == 0 {
@@ -203,13 +259,12 @@ func (m *Manejador) listarRutinas(w http.ResponseWriter, r *http.Request) {
 		respuesta.Error(w, http.StatusInternalServerError, "servicio_no_configurado", "No se pudo obtener la lista de rutinas")
 		return
 	}
-	identidad, ok := sesion.De(r)
-	if !ok || identidad.EntrenadorID == 0 {
-		respuesta.Error(w, http.StatusForbidden, "entrenador_no_vinculado", "La cuenta no tiene un perfil de entrenador asociado")
-		return
-	}
 	actor, _ := actorDePeticion(r)
 	rutinas, err := m.ServicioRutinas.ListarPropias(r.Context(), actor, estado)
+	if errors.Is(err, dominio.ErrPermisoDenegado) {
+		respuesta.Error(w, http.StatusForbidden, "perfil_no_vinculado", "La cuenta no tiene un perfil válido para consultar rutinas")
+		return
+	}
 	if err != nil {
 		respuesta.Error(w, http.StatusInternalServerError, "error_base",
 			"No se pudo obtener la lista de rutinas")
@@ -603,6 +658,28 @@ func (m *Manejador) verProgresoCliente(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resultados, err := m.ServicioEntrenamiento.ListarProgresoCliente(r.Context(), clienteID)
+	if err != nil {
+		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo obtener el progreso")
+		return
+	}
+	respuesta.Exito(w, http.StatusOK, resultados)
+}
+
+func (m *Manejador) verMiProgreso(w http.ResponseWriter, r *http.Request) {
+	if m.ServicioEntrenamiento == nil {
+		respuesta.Error(w, http.StatusInternalServerError, "servicio_no_configurado", "No se pudo obtener el progreso")
+		return
+	}
+	actor, ok := actorDePeticion(r)
+	if !ok {
+		respuesta.Error(w, http.StatusUnauthorized, "sin_sesion", "se requiere una sesión válida")
+		return
+	}
+	resultados, err := m.ServicioEntrenamiento.ListarProgresoPropio(r.Context(), actor)
+	if errors.Is(err, dominio.ErrPermisoDenegado) {
+		respuesta.Error(w, http.StatusForbidden, "cliente_no_vinculado", "La cuenta no tiene un perfil de cliente asociado")
+		return
+	}
 	if err != nil {
 		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo obtener el progreso")
 		return

@@ -53,6 +53,10 @@ func (m *Manejador) registrarUsuario(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := m.ServicioRegistro.Registrar(r.Context(), entrada)
+	if errors.Is(err, aplicacion.ErrRolRegistroInvalido) {
+		respuesta.Error(w, http.StatusUnprocessableEntity, "rol_invalido", "El rol debe ser cliente o entrenador")
+		return
+	}
 	if errors.Is(err, dominio.ErrUsuarioDuplicado) {
 		respuesta.Error(w, http.StatusConflict, "usuario_existente", "Ese usuario o correo ya está registrado")
 		return
@@ -67,9 +71,16 @@ func (m *Manejador) registrarUsuario(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slog.Info("registro_exitoso", "usuario", res.Usuario.Nombre, "rol", res.Usuario.Rol, "acepta_contacto", entrada.AceptaContacto, "resultado", "creado")
-	respuesta.Exito(w, http.StatusCreated, map[string]any{
-		"token":   token,
-		"cliente": res.Cliente,
-		"cupon":   res.Cupon,
-	})
+	datos := map[string]any{
+		"token": token,
+		"rol":   res.Usuario.Rol,
+		"cupon": res.Cupon,
+	}
+	if res.Cliente != nil {
+		datos["cliente"] = res.Cliente
+	}
+	if res.Entrenador != nil {
+		datos["entrenador"] = res.Entrenador
+	}
+	respuesta.Exito(w, http.StatusCreated, datos)
 }

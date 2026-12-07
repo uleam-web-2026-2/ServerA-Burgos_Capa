@@ -14,6 +14,8 @@ var (
 	ErrEjercicioInvalido   = errors.New("ejercicio no encontrado")
 	ErrEjercicioNoGuardado = errors.New("no se pudo guardar el ejercicio")
 	ErrAsignacionInvalida  = errors.New("asignación de ejercicio no válida")
+	ErrPlantillaNoEncontrada = errors.New("plantilla no encontrada")
+	ErrResultadoNoEncontrado = errors.New("resultado no encontrado")
 	ErrPermisoDenegado     = errors.New("permiso denegado")
 )
 

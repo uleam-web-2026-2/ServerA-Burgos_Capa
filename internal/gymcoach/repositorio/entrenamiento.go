@@ -81,7 +81,38 @@ func (r *Entrenamiento) RegistrarResultado(ctx context.Context, resultado *domin
 
 func (r *Entrenamiento) ListarProgresoCliente(ctx context.Context, clienteID uint) ([]dominio.ResultadoEntrenamiento, error) {
 	var resultados []dominio.ResultadoEntrenamiento
-	err := r.DB.WithContext(ctx).Where("cliente_id = ?", clienteID).
+	err := r.DB.WithContext(ctx).Preload("Comentarios.Entrenador").Where("cliente_id = ?", clienteID).
 		Order("created_at DESC").Find(&resultados).Error
 	return resultados, err
+}
+
+func (r *Entrenamiento) CrearComentarioEntrenador(ctx context.Context, actor dominio.Actor, clienteID, resultadoID uint, texto string) (dominio.ComentarioEntrenamiento, error) {
+	if !actorValido(actor, dominio.RolEntrenador) {
+		return dominio.ComentarioEntrenamiento{}, dominio.ErrPermisoDenegado
+	}
+	var comentario dominio.ComentarioEntrenamiento
+	err := r.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var resultado dominio.ResultadoEntrenamiento
+		err := tx.Joins("JOIN clientes ON clientes.id = resultados_entrenamiento.cliente_id").
+			Where("resultados_entrenamiento.id = ? AND resultados_entrenamiento.cliente_id = ? AND clientes.entrenador_id = ? AND clientes.deleted_at IS NULL",
+				resultadoID, clienteID, actor.EntrenadorID).
+			First(&resultado).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return dominio.ErrResultadoNoEncontrado
+		}
+		if err != nil {
+			return err
+		}
+
+		comentario = dominio.ComentarioEntrenamiento{
+			ResultadoEntrenamientoID: resultado.ID,
+			EntrenadorID:             actor.EntrenadorID,
+			Texto:                    texto,
+		}
+		if err := tx.Omit("Entrenador").Create(&comentario).Error; err != nil {
+			return err
+		}
+		return tx.Preload("Entrenador").First(&comentario, comentario.ID).Error
+	})
+	return comentario, err
 }

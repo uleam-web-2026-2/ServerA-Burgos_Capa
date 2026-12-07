@@ -2,6 +2,7 @@ package aplicacion
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -28,22 +29,27 @@ type RegistroEntrada struct {
 	Correo         string `json:"correo"`
 	Usuario        string `json:"usuario"`
 	Clave          string `json:"clave"`
+	Rol            string `json:"rol"`
 	Objetivo       string `json:"objetivo"`
 	Origen         string `json:"origen"`
 	VisitanteID    string `json:"visitante_id"`
 	AceptaContacto bool   `json:"acepta_contacto"`
 }
 
+var ErrRolRegistroInvalido = errors.New("rol de registro inválido")
+
 type RegistroResultado struct {
-	Usuario sesion.Usuario `json:"-"`
-	Cliente ClienteSalida  `json:"cliente"`
-	Cupon   string         `json:"cupon,omitempty"`
+	Usuario    sesion.Usuario    `json:"-"`
+	Cliente    *ClienteSalida    `json:"cliente,omitempty"`
+	Entrenador *EntrenadorSalida `json:"entrenador,omitempty"`
+	Cupon      string            `json:"cupon,omitempty"`
 }
 
-// RepositorioRegistro persiste llegadas del embudo y altas de nuevos clientes.
+// RepositorioRegistro persiste llegadas del embudo y altas de nuevos perfiles.
 type RepositorioRegistro interface {
 	RegistrarLlegada(ctx context.Context, visitanteID, origen, cupon string, ahora time.Time) (dominio.EventoEmbudo, error)
 	RegistrarClienteYUsuario(ctx context.Context, cliente *dominio.Cliente, usuario *sesion.Usuario, evento dominio.EventoEmbudo) error
+	RegistrarEntrenadorYUsuario(ctx context.Context, entrenador *dominio.Entrenador, usuario *sesion.Usuario, evento dominio.EventoEmbudo) error
 	MarcarEmbudoCompletado(ctx context.Context, clienteID uint, ahora time.Time) error
 }
 
@@ -80,6 +86,14 @@ func (s *ServicioRegistro) RegistrarLlegada(ctx context.Context, entrada Llegada
 }
 
 func (s *ServicioRegistro) Registrar(ctx context.Context, entrada RegistroEntrada) (RegistroResultado, error) {
+	rol := strings.ToLower(strings.TrimSpace(entrada.Rol))
+	if rol == "" {
+		rol = sesion.RolCliente
+	}
+	if rol != sesion.RolCliente && rol != sesion.RolEntrenador {
+		return RegistroResultado{}, ErrRolRegistroInvalido
+	}
+
 	hash, err := bcrypt.GenerateFromPassword([]byte(entrada.Clave), bcrypt.DefaultCost)
 	if err != nil {
 		return RegistroResultado{}, err
@@ -94,41 +108,59 @@ func (s *ServicioRegistro) Registrar(ctx context.Context, entrada RegistroEntrad
 	if origen != "directo" {
 		cupon = dominio.CuponBienvenida
 	}
-	objetivo := strings.TrimSpace(entrada.Objetivo)
-	if objetivo == "" {
-		objetivo = "Mejorar condición física"
-	}
 
-	cliente := dominio.Cliente{
-		Nombre:   strings.TrimSpace(entrada.Nombre),
-		Correo:   strings.TrimSpace(entrada.Correo),
-		Objetivo: objetivo,
-	}
 	usuario := sesion.Usuario{
 		Nombre:    strings.TrimSpace(entrada.Usuario),
-		Rol:       sesion.RolCliente,
+		Rol:       rol,
 		ClaveHash: string(hash),
-	}
-	correoContacto := ""
-	if entrada.AceptaContacto {
-		correoContacto = cliente.Correo
 	}
 	evento := dominio.EventoEmbudo{
 		VisitanteID:    strings.TrimSpace(entrada.VisitanteID),
 		Origen:         origen,
 		Cupon:          cupon,
 		AceptaContacto: entrada.AceptaContacto,
-		CorreoContacto: correoContacto,
 		FechaLlegada:   ahora,
 		FechaRegistro:  &ahora,
 	}
 
-	if err := s.repositorio.RegistrarClienteYUsuario(ctx, &cliente, &usuario, evento); err != nil {
-		return RegistroResultado{}, err
+	resultado := RegistroResultado{Usuario: usuario, Cupon: cupon}
+	switch rol {
+	case sesion.RolCliente:
+		objetivo := strings.TrimSpace(entrada.Objetivo)
+		if objetivo == "" {
+			objetivo = "Mejorar condición física"
+		}
+		cliente := dominio.Cliente{
+			Nombre:   strings.TrimSpace(entrada.Nombre),
+			Correo:   strings.TrimSpace(entrada.Correo),
+			Objetivo: objetivo,
+		}
+		if entrada.AceptaContacto {
+			evento.CorreoContacto = cliente.Correo
+		}
+		if err := s.repositorio.RegistrarClienteYUsuario(ctx, &cliente, &usuario, evento); err != nil {
+			return RegistroResultado{}, err
+		}
+		resultado.Usuario = usuario
+		perfil := ClienteSalidaDesdeDominio(cliente)
+		resultado.Cliente = &perfil
+	case sesion.RolEntrenador:
+		entrenador := dominio.Entrenador{
+			Nombre: strings.TrimSpace(entrada.Nombre),
+			Correo: strings.TrimSpace(entrada.Correo),
+		}
+		if entrada.AceptaContacto {
+			evento.CorreoContacto = entrenador.Correo
+		}
+		if err := s.repositorio.RegistrarEntrenadorYUsuario(ctx, &entrenador, &usuario, evento); err != nil {
+			return RegistroResultado{}, err
+		}
+		resultado.Usuario = usuario
+		resultado.Entrenador = &EntrenadorSalida{
+			ID:     entrenador.ID,
+			Nombre: entrenador.Nombre,
+			Correo: entrenador.Correo,
+		}
 	}
-	return RegistroResultado{
-		Usuario: usuario,
-		Cliente: ClienteSalidaDesdeDominio(cliente),
-		Cupon:   cupon,
-	}, nil
+	return resultado, nil
 }

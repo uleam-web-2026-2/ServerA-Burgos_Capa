@@ -67,10 +67,12 @@ Todas las respuestas JSON correctas usan la envoltura `ok` y `datos`; los errore
 
 | Método y ruta | Función |
 | --- | --- |
+| `POST /registro` | Público. Crea un perfil `cliente` o `entrenador` y devuelve el token de sesión; si se omite `rol`, registra un cliente. |
 | `POST /login` | Público. Recibe `usuario` y `clave`; entrega un token Bearer. |
 | `GET /clientes` | Solo entrenador. Lista clientes con entrenador y rutinas; admite filtro `?estado=`. |
 | `POST /clientes` | Solo entrenador. Crea un cliente asociado a un entrenador existente. |
-| `GET /rutinas` | Solo entrenador. Lista rutinas con su cliente; admite filtro `?estado=`. |
+| `PUT /clientes/{id}` | Solo entrenador. Actualiza el nombre, correo y objetivo de un cliente propio. |
+| `GET /rutinas` | Cliente: lista sus rutinas; entrenador: lista las de sus clientes. Admite filtro `?estado=`. |
 | `POST /rutinas` | Solo entrenador. Crea una rutina en estado `pendiente`. |
 | `GET /rutinas/{id}` | Requiere sesión. Solo consulta una rutina propia o asignada al entrenador. |
 | `PUT /rutinas/{id}` | Solo entrenador. Actualiza datos de la rutina; no cambia el estado. |
@@ -88,7 +90,11 @@ GymCoach también permite administrar ejercicios y rendimiento:
 | `GET /rutinas/{id}/ejercicios` | Consulta los ejercicios prescritos a una rutina propia o asignada al entrenador. |
 | `POST /rutinas/{id}/ejercicios` | Solo entrenador. Asigna series, repeticiones, RPE y descanso. |
 | `POST /rutinas/{id}/resultados` | Solo cliente. Registra el trabajo realizado. |
+| `GET /mi/progreso` | Solo cliente. Consulta su historial de resultados de entrenamiento. |
 | `GET /clientes/{id}/progreso` | Solo entrenador. Consulta el historial de resultados. |
+| `POST /clientes/{id}/progreso/{resultadoID}/comentarios` | Solo entrenador responsable. Comenta el resultado de un cliente; el cliente verá el comentario en su historial. |
+| `GET, POST /plantillas` | Solo entrenador. Lista sus plantillas o crea una con ejercicios y parámetros. |
+| `POST /plantillas/{id}/asignar` | Solo entrenador. Crea una copia de la plantilla como rutina para uno de sus clientes. |
 | `GET /salud` | Público. Indica que la API está disponible. |
 | `POST /ordenes-pago` | Solo cliente. Encola una orden de pago para procesamiento asíncrono. |
 | `GET /ordenes-pago` | Solo cliente. Lista las órdenes del cliente autenticado. |
@@ -97,7 +103,7 @@ GymCoach también permite administrar ejercicios y rendimiento:
 | `POST /reservas/interpretar` | Requiere sesión. Interpreta texto mediante el proveedor IA configurado. |
 | `GET, POST /mcp` | Endpoint JSON-RPC para las herramientas MCP; requiere token. |
 
-La secuencia permitida es `pendiente → en_progreso → completada`. Cada token se vincula a un perfil y las consultas de clientes, rutinas y progreso se limitan al propietario correspondiente. Los usuarios `ana` / `ana-2026` (cliente) y `luis` / `luis-2026` (entrenador) son credenciales ficticias; habilite la carga solo para desarrollo mediante `CARGAR_DATOS_DEMO=1`. Antes de producción aún se requieren registro y recuperación de cuenta, despliegue HTTPS y credenciales reales seguras.
+La secuencia permitida es `pendiente → en_progreso → completada`. Cada token se vincula a un perfil y las consultas de clientes, rutinas y progreso se limitan al propietario correspondiente. El registro público acepta `rol: "cliente"` o `rol: "entrenador"` y crea el perfil correspondiente; omitir el rol conserva el registro de clientes anterior. Los usuarios `ana` / `ana-2026` (cliente) y `luis` / `luis-2026` (entrenador) son credenciales ficticias; habilite la carga solo para desarrollo mediante `CARGAR_DATOS_DEMO=1`. Antes de producción aún se requieren recuperación de cuenta, despliegue HTTPS y credenciales reales seguras.
 
 ### Pagos, IA y MCP
 

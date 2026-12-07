@@ -108,12 +108,14 @@ func main() {
 		Tokens:      tokens,
 	}
 	servicioClientes := aplicacion.NuevoServicioClientes(&repositorio.Clientes{DB: db})
+	servicioRegistro := aplicacion.NuevoServicioRegistro(&repositorio.Registro{DB: db})
 	repositorioRutinas := repositorio.NuevoRutinasSqlc(
 		&repositorio.Rutinas{DB: db},
 		consultassqlc.New(sqlDB),
 	)
 	servicioRutinas := aplicacion.NuevoServicioRutinas(repositorioRutinas)
 	servicioEntrenamiento := aplicacion.NuevoServicioEntrenamiento(&repositorio.Entrenamiento{DB: db})
+	servicioPlantillas := aplicacion.NuevoServicioPlantillas(&repositorio.Plantillas{DB: db})
 	modeloIA, err := ia.NuevoAdaptador(
 		cfg.IAProveedor,
 		map[string]string{"gemini": cfg.GeminiAPIKey, "groq": cfg.GroqAPIKey}[cfg.IAProveedor],
@@ -136,6 +138,8 @@ func main() {
 			ServicioClientes:      servicioClientes,
 			ServicioRutinas:       servicioRutinas,
 			ServicioEntrenamiento: servicioEntrenamiento,
+			ServicioPlantillas:    servicioPlantillas,
+			ServicioRegistro:      servicioRegistro,
 			ServicioPagos:         servicioPagos,
 		}).Rutas(httpRutas, tokens)
 		(&ia.Manejador{
@@ -254,7 +258,10 @@ func ejecutarMigraciones(db *gorm.DB, cargarDatosDemo bool) error {
 	if err := db.AutoMigrate(
 		&dominio.Ejercicio{},
 		&dominio.RutinaEjercicio{},
+		&dominio.PlantillaRutina{},
+		&dominio.PlantillaRutinaEjercicio{},
 		&dominio.ResultadoEntrenamiento{},
+		&dominio.ComentarioEntrenamiento{},
 		&dominio.EventoEmbudo{},
 		&dominio.OrdenPago{},
 	); err != nil {

@@ -70,6 +70,29 @@ type RutinaEjercicio struct {
 	Notas        string    `json:"notas"`
 }
 
+type PlantillaRutina struct {
+	BaseModel
+	EntrenadorID uint                        `json:"entrenador_id" gorm:"not null;index"`
+	Entrenador   Entrenador                  `json:"-" gorm:"foreignKey:EntrenadorID"`
+	Titulo       string                      `json:"titulo" gorm:"not null"`
+	Descripcion  string                      `json:"descripcion" gorm:"not null"`
+	DiasSemana   int                         `json:"dias_semana" gorm:"not null"`
+	Ejercicios   []PlantillaRutinaEjercicio `json:"ejercicios,omitempty" gorm:"foreignKey:PlantillaID"`
+}
+
+type PlantillaRutinaEjercicio struct {
+	BaseModel
+	PlantillaID  uint      `json:"plantilla_id" gorm:"not null;uniqueIndex:idx_plantilla_ejercicio_dia"`
+	EjercicioID  uint      `json:"ejercicio_id" gorm:"not null;uniqueIndex:idx_plantilla_ejercicio_dia"`
+	Ejercicio    Ejercicio `json:"ejercicio,omitempty" gorm:"foreignKey:EjercicioID"`
+	Dia          int       `json:"dia" gorm:"not null;uniqueIndex:idx_plantilla_ejercicio_dia;check:dia BETWEEN 1 AND 7"`
+	Series       int       `json:"series" gorm:"not null;check:series > 0"`
+	Repeticiones int       `json:"repeticiones" gorm:"not null;check:repeticiones > 0"`
+	RangoRPE     string    `json:"rango_rpe" gorm:"not null"`
+	DescansoSeg  int       `json:"descanso_seg" gorm:"not null;check:descanso_seg >= 0"`
+	Notas        string    `json:"notas"`
+}
+
 // ResultadoEntrenamiento registra el trabajo real realizado por el cliente.
 type ResultadoEntrenamiento struct {
 	BaseModel
@@ -83,6 +106,15 @@ type ResultadoEntrenamiento struct {
 	RPE               int             `json:"rpe" gorm:"not null;check:rpe BETWEEN 1 AND 10"`
 	Sensacion         string          `json:"sensacion"`
 	Notas             string          `json:"notas"`
+	Comentarios       []ComentarioEntrenamiento `json:"comentarios,omitempty" gorm:"foreignKey:ResultadoEntrenamientoID"`
+}
+
+type ComentarioEntrenamiento struct {
+	BaseModel
+	ResultadoEntrenamientoID uint      `json:"resultado_entrenamiento_id" gorm:"not null;index"`
+	EntrenadorID             uint      `json:"entrenador_id" gorm:"not null;index"`
+	Entrenador               Entrenador `json:"entrenador,omitempty" gorm:"foreignKey:EntrenadorID"`
+	Texto                    string    `json:"texto" gorm:"not null;size:2000"`
 }
 
 func (Ejercicio) TableName() string {
@@ -95,4 +127,16 @@ func (RutinaEjercicio) TableName() string {
 
 func (ResultadoEntrenamiento) TableName() string {
 	return "resultados_entrenamiento"
+}
+
+func (PlantillaRutina) TableName() string {
+	return "plantillas_rutina"
+}
+
+func (PlantillaRutinaEjercicio) TableName() string {
+	return "plantillas_rutina_ejercicios"
+}
+
+func (ComentarioEntrenamiento) TableName() string {
+	return "comentarios_entrenamiento"
 }

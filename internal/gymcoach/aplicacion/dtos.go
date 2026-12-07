@@ -9,6 +9,12 @@ type ClienteEntrada struct {
 	EntrenadorID uint   `json:"entrenador_id"`
 }
 
+type ClienteActualizacion struct {
+	Nombre   string `json:"nombre"`
+	Correo   string `json:"correo"`
+	Objetivo string `json:"objetivo"`
+}
+
 type ClienteSalida struct {
 	ID           uint   `json:"id"`
 	Nombre       string `json:"nombre"`

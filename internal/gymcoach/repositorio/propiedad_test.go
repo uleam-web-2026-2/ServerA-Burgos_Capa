@@ -67,6 +67,12 @@ func TestRutinasDelActorFiltraPorCuentaVinculada(t *testing.T) {
 			}
 		})
 	}
+
+	if _, err := (&Rutinas{DB: db}).ListarRutinasPropias(context.Background(), dominio.Actor{
+		UsuarioID: 84, Rol: dominio.RolCliente, ClienteID: 9,
+	}, ""); err != nil {
+		t.Fatalf("el cliente autenticado debe poder listar sus propias rutinas: %v", err)
+	}
 }
 
 func TestRutinasPropiasRechazaIdentidadIncompletaAntesDeConsultar(t *testing.T) {

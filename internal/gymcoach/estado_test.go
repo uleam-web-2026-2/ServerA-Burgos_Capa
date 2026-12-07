@@ -59,13 +59,16 @@ func TestClienteNoUsaLasRutasDelEntrenador(t *testing.T) {
 	rutas := []struct{ metodo, ruta string }{
 		{"GET", "/clientes"},
 		{"POST", "/clientes"},
-		{"GET", "/rutinas"},
 		{"POST", "/rutinas"},
 		{"PUT", "/rutinas/1"},
 		{"DELETE", "/rutinas/1"},
 		{"POST", "/ejercicios"},
 		{"POST", "/rutinas/1/ejercicios"},
 		{"GET", "/clientes/1/progreso"},
+		{"GET", "/plantillas"},
+		{"POST", "/plantillas"},
+		{"POST", "/plantillas/1/asignar"},
+		{"POST", "/clientes/1/progreso/1/comentarios"},
 	}
 	for _, p := range rutas {
 		t.Run(p.metodo+" "+p.ruta, func(t *testing.T) {
@@ -86,6 +89,15 @@ func TestListarRutinasRechazaFiltroInvalidoAntesDeAccederABase(t *testing.T) {
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("se esperaba %d y llegó %d con cuerpo %s",
 			http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+	}
+}
+
+func TestClientePuedeConsultarSusRutinas(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/rutinas?estado=terminada", nil)
+	rec := httptest.NewRecorder()
+	enrutadorCon(sesion.RolCliente).ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("el filtro inválido debe responder 422 antes de consultar el servicio; llegó %d con cuerpo %s", rec.Code, rec.Body.String())
 	}
 }
 

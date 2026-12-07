@@ -156,7 +156,7 @@ type repositorioRutinasPropias interface {
 }
 
 func (s *ServicioRutinas) ListarPropias(ctx context.Context, actor dominio.Actor, estado string) ([]RutinaSalida, error) {
-	if !actorValido(actor, dominio.RolEntrenador) {
+	if !actorValido(actor, dominio.RolEntrenador) && !actorValido(actor, dominio.RolCliente) {
 		return nil, dominio.ErrPermisoDenegado
 	}
 	repo, ok := s.repositorio.(repositorioRutinasPropias)
