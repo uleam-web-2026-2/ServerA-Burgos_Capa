@@ -136,6 +136,71 @@ CREATE TABLE resultados_entrenamiento (
 
 CREATE INDEX idx_resultados_cliente ON resultados_entrenamiento (cliente_id, created_at);
 
+CREATE TABLE perfiles_bienestar (
+    id BIGSERIAL PRIMARY KEY,
+    created_at TIMESTAMPTZ,
+    updated_at TIMESTAMPTZ,
+    deleted_at TIMESTAMPTZ,
+    cliente_id BIGINT NOT NULL UNIQUE REFERENCES clientes(id),
+    estatura_cm DOUBLE PRECISION NOT NULL CHECK (estatura_cm > 0 AND estatura_cm <= 250),
+    objetivo VARCHAR(300) NOT NULL,
+    compartir_entrenador BOOLEAN NOT NULL DEFAULT FALSE,
+    consentimiento_compartir_en TIMESTAMPTZ
+);
+
+CREATE INDEX idx_perfiles_bienestar_deleted_at ON perfiles_bienestar (deleted_at);
+
+CREATE TABLE mediciones_corporales (
+    id BIGSERIAL PRIMARY KEY,
+    created_at TIMESTAMPTZ,
+    updated_at TIMESTAMPTZ,
+    deleted_at TIMESTAMPTZ,
+    cliente_id BIGINT NOT NULL REFERENCES clientes(id),
+    peso_kg DOUBLE PRECISION NOT NULL CHECK (peso_kg > 0 AND peso_kg <= 500),
+    grasa_corporal_pct DOUBLE PRECISION CHECK (grasa_corporal_pct IS NULL OR (grasa_corporal_pct >= 0 AND grasa_corporal_pct <= 100)),
+    masa_muscular_kg DOUBLE PRECISION CHECK (masa_muscular_kg IS NULL OR (masa_muscular_kg >= 0 AND masa_muscular_kg <= 300)),
+    cintura_cm DOUBLE PRECISION CHECK (cintura_cm IS NULL OR (cintura_cm > 0 AND cintura_cm <= 300))
+);
+
+CREATE INDEX idx_mediciones_corporales_cliente_id ON mediciones_corporales (cliente_id);
+CREATE INDEX idx_mediciones_corporales_deleted_at ON mediciones_corporales (deleted_at);
+
+CREATE TABLE registros_alimentacion (
+    id BIGSERIAL PRIMARY KEY,
+    created_at TIMESTAMPTZ,
+    updated_at TIMESTAMPTZ,
+    deleted_at TIMESTAMPTZ,
+    cliente_id BIGINT NOT NULL REFERENCES clientes(id),
+    nombre VARCHAR(200) NOT NULL,
+    marca VARCHAR(200),
+    codigo_producto VARCHAR(32),
+    cantidad_gramos DOUBLE PRECISION NOT NULL CHECK (cantidad_gramos > 0 AND cantidad_gramos <= 5000),
+    calorias_kcal DOUBLE PRECISION NOT NULL CHECK (calorias_kcal >= 0 AND calorias_kcal <= 10000),
+    proteina_g DOUBLE PRECISION NOT NULL CHECK (proteina_g >= 0 AND proteina_g <= 1000),
+    carbohidratos_g DOUBLE PRECISION NOT NULL CHECK (carbohidratos_g >= 0 AND carbohidratos_g <= 1000),
+    grasa_g DOUBLE PRECISION NOT NULL CHECK (grasa_g >= 0 AND grasa_g <= 1000),
+    consumido_en TIMESTAMPTZ NOT NULL,
+    fuente TEXT NOT NULL DEFAULT 'manual'
+);
+
+CREATE INDEX idx_registros_alimentacion_cliente_fecha ON registros_alimentacion (cliente_id, consumido_en);
+CREATE INDEX idx_registros_alimentacion_deleted_at ON registros_alimentacion (deleted_at);
+
+CREATE TABLE sesiones_entrenamiento (
+    id BIGSERIAL PRIMARY KEY,
+    created_at TIMESTAMPTZ,
+    updated_at TIMESTAMPTZ,
+    deleted_at TIMESTAMPTZ,
+    cliente_id BIGINT NOT NULL REFERENCES clientes(id),
+    rutina_id BIGINT REFERENCES rutinas(id),
+    duracion_minutos BIGINT NOT NULL CHECK (duracion_minutos BETWEEN 1 AND 600),
+    calorias_estimadas DOUBLE PRECISION CHECK (calorias_estimadas IS NULL OR calorias_estimadas >= 0),
+    completada_en TIMESTAMPTZ NOT NULL
+);
+
+CREATE INDEX idx_sesiones_entrenamiento_cliente_fecha ON sesiones_entrenamiento (cliente_id, completada_en);
+CREATE INDEX idx_sesiones_entrenamiento_deleted_at ON sesiones_entrenamiento (deleted_at);
+
 CREATE TABLE comentarios_entrenamiento (
     id BIGSERIAL PRIMARY KEY,
     created_at TIMESTAMPTZ,

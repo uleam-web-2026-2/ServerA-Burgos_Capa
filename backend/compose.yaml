@@ -50,6 +50,10 @@ services:
         GRANT SELECT, INSERT, UPDATE ON TABLE ejercicios TO gymcoach_api;
         GRANT SELECT, INSERT, UPDATE ON TABLE rutina_ejercicios TO gymcoach_api;
         GRANT SELECT, INSERT ON TABLE resultados_entrenamiento TO gymcoach_api;
+        GRANT SELECT, INSERT, UPDATE ON TABLE perfiles_bienestar TO gymcoach_api;
+        GRANT SELECT, INSERT ON TABLE mediciones_corporales TO gymcoach_api;
+        GRANT SELECT, INSERT ON TABLE registros_alimentacion TO gymcoach_api;
+        GRANT SELECT, INSERT ON TABLE sesiones_entrenamiento TO gymcoach_api;
         GRANT SELECT, INSERT, UPDATE ON TABLE eventos_embudo TO gymcoach_api;
         GRANT SELECT, INSERT, UPDATE ON TABLE ordenes_pago TO gymcoach_api;
         GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO gymcoach_api;

@@ -46,6 +46,7 @@ const clientLinks: { id: ClientSection; label: string; shortLabel: string; icon:
   { id: 'overview', label: 'Mi espacio', shortLabel: 'Inicio', icon: <HomeIcon size={18} /> },
   { id: 'routines', label: 'Mis rutinas', shortLabel: 'Rutinas', icon: <DumbbellIcon size={18} /> },
   { id: 'progress', label: 'Mi progreso', shortLabel: 'Progreso', icon: <ChartIcon size={18} /> },
+  { id: 'wellness', label: 'Salud y nutrición', shortLabel: 'Salud', icon: <SparklesIcon size={18} /> },
   { id: 'payments', label: 'Pagos', shortLabel: 'Pagos', icon: <CardIcon size={18} /> },
   { id: 'assistant', label: 'Asistente IA', shortLabel: 'IA Gym', icon: <SparklesIcon size={18} /> },
 ]

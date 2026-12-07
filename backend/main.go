@@ -30,6 +30,7 @@ import (
 	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/ia"
 	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/mcp"
 	appmiddleware "github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/middleware"
+	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/nutricion"
 	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/sesion"
 	sesionrepo "github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/sesion/repositorio"
 )
@@ -124,6 +125,7 @@ func main() {
 		&repositorio.Entrenamiento{DB: db},
 		wger.NewClient(),
 	)
+	servicioBienestar := aplicacion.NuevoServicioBienestar(&repositorio.Bienestar{DB: db})
 	servicioPlantillas := aplicacion.NuevoServicioPlantillas(&repositorio.Plantillas{DB: db})
 	modeloIA, err := ia.NuevoAdaptador(
 		cfg.IAProveedor,
@@ -149,11 +151,14 @@ func main() {
 			ServicioEntrenamiento: servicioEntrenamiento,
 			ServicioPlantillas:    servicioPlantillas,
 			ServicioRegistro:      servicioRegistro,
+			ServicioBienestar:     servicioBienestar,
 			ServicioPagos:         servicioPagos,
 			ServicioReportes:      servicioReportes,
+			BuscadorAlimentos:     nutricion.NuevoOpenFoodFacts(),
 			LimitarRegistro:       limitadorIP(5, time.Minute, cfg.ProxiesConfiables),
 			LimitarEmbudo:         limitadorIP(30, time.Minute, cfg.ProxiesConfiables),
 			LimitarPagos:          limitadorUsuario(5, time.Minute),
+			LimitarAlimentos:      limitadorUsuario(10, time.Minute),
 		}).Rutas(httpRutas, tokens)
 		httpRutas.With(tokens.Autenticar, limitadorUsuario(20, time.Minute)).Post("/ws/ticket", avisos.EmitirTicket)
 		(&ia.Manejador{
@@ -288,6 +293,10 @@ func ejecutarMigraciones(db *gorm.DB, cargarDatosDemo bool) error {
 		&dominio.Ejercicio{},
 		&dominio.RutinaEjercicio{},
 		&dominio.ResultadoEntrenamiento{},
+		&dominio.PerfilBienestar{},
+		&dominio.MedicionCorporal{},
+		&dominio.RegistroAlimentacion{},
+		&dominio.SesionEntrenamiento{},
 		&dominio.EventoEmbudo{},
 		&dominio.OrdenPago{},
 	); err != nil {

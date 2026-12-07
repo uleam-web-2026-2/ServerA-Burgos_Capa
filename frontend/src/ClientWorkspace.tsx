@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
-import { apiRequest, type EjercicioRutina, type OrdenPago, type ResultadoEntrenamiento, type Rutina, type SessionProfile, useApiData } from './api'
+import { apiRequest, type EjercicioRutina, type OrdenPago, type ResultadoEntrenamiento, type Rutina, type SesionEntrenamiento, type SessionProfile, useApiData } from './api'
 import { PaymentsPage } from './ClientPayments'
+import { ClientWellnessPage } from './ClientWellness'
 import { GymAssistant } from './GymAssistant'
 import {
   CheckCircleIcon,
@@ -18,7 +19,7 @@ import {
 } from './icons'
 import { ConfirmDialog, EmptyState, ErrorState, LoadingState, PageHeading, SkeletonCards, StatusPill } from './ui'
 
-export type ClientSection = 'overview' | 'routines' | 'progress' | 'payments' | 'assistant'
+export type ClientSection = 'overview' | 'routines' | 'progress' | 'wellness' | 'payments' | 'assistant'
 
 const rpeDescriptions: Record<number, string> = {
   1: 'Muy suave',
@@ -51,6 +52,8 @@ export function ClientWorkspace({
       return <ClientRoutinesPage token={token} liveRevision={liveRevision} />
     case 'progress':
       return <ClientProgressPage token={token} liveRevision={liveRevision} />
+    case 'wellness':
+      return <ClientWellnessPage token={token} liveRevision={liveRevision} />
     case 'payments':
       return <PaymentsPage token={token} liveRevision={liveRevision} />
     case 'assistant':
@@ -314,6 +317,7 @@ function RoutineDetails({ routine, token }: { routine: Rutina; token: string }) 
 
   return (
     <div className="assignment-panel client-plan">
+      <WorkoutSessionTimer routineId={routine.id} token={token} />
       <div className="day-tabs" role="tablist" aria-label="Días de entrenamiento">
         <button
           type="button"
@@ -353,6 +357,84 @@ function RoutineDetails({ routine, token }: { routine: Rutina; token: string }) 
         {visibleExercises.map((item) => (
           <ClientExercise key={item.id} item={item} routineId={routine.id} token={token} />
         ))}
+      </div>
+    </div>
+  )
+}
+
+function WorkoutSessionTimer({ routineId, token }: { routineId: number; token: string }) {
+  const storageKey = `gymcoach-workout-start:${routineId}`
+  const [startedAt, setStartedAt] = useState<number | null>(() => {
+    const stored = Number(sessionStorage.getItem(storageKey))
+    return Number.isFinite(stored) && stored > 0 ? stored : null
+  })
+  const [now, setNow] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+
+  useEffect(() => {
+    if (startedAt === null) return
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [startedAt])
+
+  const elapsedSeconds = startedAt === null ? 0 : Math.max(0, Math.floor(((now || startedAt) - startedAt) / 1000))
+  const elapsedMinutes = Math.floor(elapsedSeconds / 60)
+  const elapsedDisplay = `${String(elapsedMinutes).padStart(2, '0')}:${String(elapsedSeconds % 60).padStart(2, '0')}`
+
+  async function completeSession() {
+    if (startedAt === null) return
+    const durationMinutes = Math.min(600, Math.max(1, Math.ceil((Date.now() - startedAt) / 60000)))
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const session = await apiRequest<SesionEntrenamiento>('/mi/sesiones', {
+        token,
+        method: 'POST',
+        body: { rutina_id: routineId, duracion_minutos: durationMinutes },
+      })
+      sessionStorage.removeItem(storageKey)
+      setStartedAt(null)
+      setNotice(`Sesión guardada: ${session.duracion_minutos} min${session.calorias_estimadas === undefined ? '.' : ` · aproximadamente ${Math.round(session.calorias_estimadas)} kcal estimadas.`}`)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'No se pudo guardar la sesión.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="workout-session-timer">
+      <div>
+        <span className="eyebrow">SESIÓN COMPLETA</span>
+        <strong className="workout-clock">{elapsedDisplay}</strong>
+        <small>El tiempo se guarda cuando terminas la sesión.</small>
+      </div>
+      <div className="workout-session-actions">
+        {startedAt === null ? (
+          <button
+            type="button"
+            className="button button-dark button-small"
+            onClick={() => {
+              const start = Date.now()
+              sessionStorage.setItem(storageKey, String(start))
+              setNow(start)
+              setStartedAt(start)
+              setNotice('')
+              setError('')
+            }}
+          >
+            <PlayIcon size={13} /> Iniciar cronómetro
+          </button>
+        ) : (
+          <button type="button" className="button button-primary button-small" disabled={busy || elapsedSeconds < 1} onClick={() => void completeSession()}>
+            {busy ? 'Guardando…' : 'Terminar y guardar'}
+          </button>
+        )}
+        {error && <span className="alert alert-error" role="alert">{error}</span>}
+        {notice && <span className="alert alert-success" role="status">{notice}</span>}
       </div>
     </div>
   )
@@ -596,6 +678,16 @@ function RestTimer({ defaultSeconds, autoStartSignal }: { defaultSeconds: number
 
 function ClientProgressPage({ token, liveRevision }: { token: string; liveRevision: number }) {
   const progress = useApiData<ResultadoEntrenamiento[]>('/mi/progreso', token, liveRevision)
+  const sessions = useApiData<SesionEntrenamiento[]>('/mi/sesiones', token, liveRevision)
+  const sessionSummary = useMemo(() => {
+    const rows = sessions.data ?? []
+    return {
+      count: rows.length,
+      minutes: rows.reduce((total, item) => total + item.duracion_minutos, 0),
+      calories: rows.reduce((total, item) => total + (item.calorias_estimadas ?? 0), 0),
+      estimatedCount: rows.filter((item) => item.calorias_estimadas !== undefined).length,
+    }
+  }, [sessions.data])
 
   return (
     <>
@@ -611,6 +703,15 @@ function ClientProgressPage({ token, liveRevision }: { token: string; liveRevisi
             <ChartIcon size={15} /> Actualizar
           </button>
         </div>
+        {sessions.error && <ErrorState error={sessions.error} onRetry={() => sessions.reload()} />}
+        <div className="mini-kpi-grid">
+          <div className="mini-kpi"><span>Sesiones completadas</span><strong>{sessions.loading ? '…' : sessionSummary.count}</strong></div>
+          <div className="mini-kpi"><span>Tiempo de entrenamiento</span><strong>{sessions.loading ? '…' : `${Math.floor(sessionSummary.minutes / 60)} h ${sessionSummary.minutes % 60} min`}</strong></div>
+          <div className="mini-kpi"><span>Energía estimada</span><strong>{sessions.loading ? '…' : sessionSummary.estimatedCount > 0 ? `${Math.round(sessionSummary.calories)} kcal` : 'Sin datos'}</strong></div>
+        </div>
+        {sessionSummary.estimatedCount > 0 && (
+          <p className="muted-copy">Las calorías son una estimación aproximada para sesiones de fuerza, no una medición ni una indicación médica.</p>
+        )}
         {progress.loading && <LoadingState label="Cargando tu progreso…" />}
         {progress.error && <ErrorState error={progress.error} onRetry={() => progress.reload()} />}
         {!progress.loading && !progress.error && progress.data?.length === 0 && (

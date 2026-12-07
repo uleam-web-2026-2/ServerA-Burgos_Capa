@@ -108,6 +108,57 @@ export interface ResultadoEntrenamiento {
   created_at?: string
 }
 
+export interface PerfilBienestar {
+  id?: number
+  cliente_id?: number
+  estatura_cm: number
+  objetivo: string
+  compartir_entrenador: boolean
+  consentimiento_compartir_en?: string
+}
+
+export interface MedicionCorporal {
+  id: number
+  peso_kg: number
+  grasa_corporal_pct?: number
+  masa_muscular_kg?: number
+  cintura_cm?: number
+  created_at?: string
+}
+
+export interface RegistroAlimentacion {
+  id: number
+  nombre: string
+  marca?: string
+  codigo_producto?: string
+  cantidad_gramos: number
+  calorias_kcal: number
+  proteina_g: number
+  carbohidratos_g: number
+  grasa_g: number
+  consumido_en?: string
+  fuente: string
+}
+
+export interface SesionEntrenamiento {
+  id: number
+  rutina_id?: number
+  duracion_minutos: number
+  calorias_estimadas?: number
+  completada_en?: string
+}
+
+export interface ProductoAlimenticio {
+  codigo: string
+  nombre: string
+  marca: string
+  calorias_100g: number
+  proteina_100g: number
+  carbohidratos_100g: number
+  grasa_100g: number
+  fuente: string
+}
+
 export interface ComentarioEntrenamiento {
   id: number
   entrenador_id: number

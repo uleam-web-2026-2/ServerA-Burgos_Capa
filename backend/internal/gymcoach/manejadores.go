@@ -14,6 +14,7 @@ import (
 
 	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/gymcoach/aplicacion"
 	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/gymcoach/dominio"
+	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/nutricion"
 	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/respuesta"
 	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/sesion"
 )
@@ -25,11 +26,14 @@ type Manejador struct {
 	ServicioEntrenamiento *aplicacion.ServicioEntrenamiento
 	ServicioPlantillas    *aplicacion.ServicioPlantillas
 	ServicioRegistro      *aplicacion.ServicioRegistro
+	ServicioBienestar     *aplicacion.ServicioBienestar
 	ServicioPagos         *aplicacion.ServicioPagos
 	ServicioReportes      *aplicacion.ServicioReportes
+	BuscadorAlimentos     nutricion.Buscador
 	LimitarRegistro       func(http.Handler) http.Handler
 	LimitarEmbudo         func(http.Handler) http.Handler
 	LimitarPagos          func(http.Handler) http.Handler
+	LimitarAlimentos      func(http.Handler) http.Handler
 }
 
 const maximoJSONBytes int64 = 1 << 20
@@ -40,6 +44,14 @@ func postLimitado(r chi.Router, ruta string, handler http.HandlerFunc, limitar f
 		return
 	}
 	r.With(limitar).Post(ruta, handler)
+}
+
+func getLimitado(r chi.Router, ruta string, handler http.HandlerFunc, limitar func(http.Handler) http.Handler) {
+	if limitar == nil {
+		r.Get(ruta, handler)
+		return
+	}
+	r.With(limitar).Get(ruta, handler)
 }
 
 func (m *Manejador) Rutas(r chi.Router, tokens *sesion.Tokens) {
@@ -69,6 +81,7 @@ func (m *Manejador) Rutas(r chi.Router, tokens *sesion.Tokens) {
 	soloEntrenador.Post("/ejercicios/wger/{id}/importar", m.importarEjercicioWger)
 	soloEntrenador.Post("/rutinas/{id}/ejercicios", m.asignarEjercicioRutina)
 	soloEntrenador.Get("/clientes/{id}/progreso", m.verProgresoCliente)
+	soloEntrenador.Get("/clientes/{id}/bienestar", m.verBienestarCliente)
 	soloEntrenador.Post("/clientes/{id}/progreso/{resultadoID}/comentarios", m.crearComentarioEntrenador)
 	soloEntrenador.Get("/plantillas", m.listarPlantillas)
 	soloEntrenador.Post("/plantillas", m.crearPlantilla)
@@ -78,6 +91,15 @@ func (m *Manejador) Rutas(r chi.Router, tokens *sesion.Tokens) {
 	// Nivel 3 · Solo clientes: el cambio de estado es de quien sigue la rutina.
 	soloCliente := conSesion.With(sesion.SoloRol(sesion.RolCliente))
 	soloCliente.Get("/mi/progreso", m.verMiProgreso)
+	soloCliente.Get("/mi/perfil-bienestar", m.verMiPerfilBienestar)
+	soloCliente.Put("/mi/perfil-bienestar", m.guardarMiPerfilBienestar)
+	soloCliente.Get("/mi/mediciones", m.listarMisMediciones)
+	soloCliente.Post("/mi/mediciones", m.registrarMiMedicion)
+	soloCliente.Get("/mi/alimentacion", m.listarMiAlimentacion)
+	soloCliente.Post("/mi/alimentacion", m.registrarMiAlimentacion)
+	soloCliente.Get("/mi/sesiones", m.listarMisSesiones)
+	soloCliente.Post("/mi/sesiones", m.registrarMiSesion)
+	getLimitado(soloCliente, "/alimentos/open-food-facts", m.buscarAlimento, m.LimitarAlimentos)
 	soloCliente.Patch("/rutinas/{id}", m.cambiarEstado)
 	soloCliente.Post("/rutinas/{id}/resultados", m.registrarResultado)
 	postLimitado(soloCliente, "/ordenes-pago", m.iniciarPago, m.LimitarPagos)

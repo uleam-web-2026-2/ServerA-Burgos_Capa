@@ -115,6 +115,53 @@ type ResultadoEntrenamiento struct {
 	Comentarios       []ComentarioEntrenamiento `json:"comentarios,omitempty" gorm:"foreignKey:ResultadoEntrenamientoID"`
 }
 
+type PerfilBienestar struct {
+	BaseModel
+	ClienteID                 uint       `json:"cliente_id" gorm:"not null;uniqueIndex"`
+	Cliente                   Cliente    `json:"-" gorm:"foreignKey:ClienteID"`
+	EstaturaCm                float64    `json:"estatura_cm" gorm:"not null;check:estatura_cm > 0 AND estatura_cm <= 250"`
+	Objetivo                  string     `json:"objetivo" gorm:"not null;size:300"`
+	CompartirEntrenador       bool       `json:"compartir_entrenador" gorm:"not null;default:false"`
+	ConsentimientoCompartirEn *time.Time `json:"consentimiento_compartir_en,omitempty"`
+}
+
+type MedicionCorporal struct {
+	BaseModel
+	ClienteID      uint     `json:"cliente_id" gorm:"not null;index"`
+	Cliente        Cliente  `json:"-" gorm:"foreignKey:ClienteID"`
+	PesoKg         float64  `json:"peso_kg" gorm:"not null;check:peso_kg > 0 AND peso_kg <= 500"`
+	GrasaCorporal  *float64 `json:"grasa_corporal_pct,omitempty" gorm:"column:grasa_corporal_pct;check:grasa_corporal_pct IS NULL OR (grasa_corporal_pct >= 0 AND grasa_corporal_pct <= 100)"`
+	MasaMuscularKg *float64 `json:"masa_muscular_kg,omitempty" gorm:"check:masa_muscular_kg IS NULL OR (masa_muscular_kg >= 0 AND masa_muscular_kg <= 300)"`
+	CinturaCm      *float64 `json:"cintura_cm,omitempty" gorm:"check:cintura_cm IS NULL OR (cintura_cm > 0 AND cintura_cm <= 300)"`
+}
+
+type RegistroAlimentacion struct {
+	BaseModel
+	ClienteID      uint      `json:"cliente_id" gorm:"not null;index"`
+	Cliente        Cliente   `json:"-" gorm:"foreignKey:ClienteID"`
+	Nombre         string    `json:"nombre" gorm:"not null;size:200"`
+	Marca          string    `json:"marca,omitempty" gorm:"size:200"`
+	CodigoProducto string    `json:"codigo_producto,omitempty" gorm:"size:32"`
+	CantidadGramos float64   `json:"cantidad_gramos" gorm:"not null;check:cantidad_gramos > 0 AND cantidad_gramos <= 5000"`
+	CaloriasKcal   float64   `json:"calorias_kcal" gorm:"not null;check:calorias_kcal >= 0 AND calorias_kcal <= 10000"`
+	ProteinaG      float64   `json:"proteina_g" gorm:"not null;check:proteina_g >= 0 AND proteina_g <= 1000"`
+	CarbohidratosG float64   `json:"carbohidratos_g" gorm:"not null;check:carbohidratos_g >= 0 AND carbohidratos_g <= 1000"`
+	GrasaG         float64   `json:"grasa_g" gorm:"not null;check:grasa_g >= 0 AND grasa_g <= 1000"`
+	ConsumidoEn    time.Time `json:"consumido_en" gorm:"not null;index"`
+	Fuente         string    `json:"fuente" gorm:"not null;default:manual"`
+}
+
+type SesionEntrenamiento struct {
+	BaseModel
+	ClienteID         uint      `json:"cliente_id" gorm:"not null;index"`
+	Cliente           Cliente   `json:"-" gorm:"foreignKey:ClienteID"`
+	RutinaID          *uint     `json:"rutina_id,omitempty" gorm:"index"`
+	Rutina            *Rutina   `json:"-" gorm:"foreignKey:RutinaID"`
+	DuracionMinutos   int       `json:"duracion_minutos" gorm:"not null;check:duracion_minutos BETWEEN 1 AND 600"`
+	CaloriasEstimadas *float64  `json:"calorias_estimadas,omitempty" gorm:"check:calorias_estimadas IS NULL OR calorias_estimadas >= 0"`
+	CompletadaEn      time.Time `json:"completada_en" gorm:"not null;index"`
+}
+
 type ComentarioEntrenamiento struct {
 	BaseModel
 	ResultadoEntrenamientoID uint       `json:"resultado_entrenamiento_id" gorm:"not null;index"`
@@ -133,6 +180,22 @@ func (RutinaEjercicio) TableName() string {
 
 func (ResultadoEntrenamiento) TableName() string {
 	return "resultados_entrenamiento"
+}
+
+func (PerfilBienestar) TableName() string {
+	return "perfiles_bienestar"
+}
+
+func (MedicionCorporal) TableName() string {
+	return "mediciones_corporales"
+}
+
+func (RegistroAlimentacion) TableName() string {
+	return "registros_alimentacion"
+}
+
+func (SesionEntrenamiento) TableName() string {
+	return "sesiones_entrenamiento"
 }
 
 func (PlantillaRutina) TableName() string {

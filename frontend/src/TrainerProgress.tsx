@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
-import { apiRequest, type Cliente, type EjercicioRutina, type ResultadoEntrenamiento, useApiData } from './api'
+import { apiRequest, type Cliente, type EjercicioRutina, type MedicionCorporal, type PerfilBienestar, type ResultadoEntrenamiento, useApiData } from './api'
 import { RefreshIcon } from './icons'
 import { EmptyState, ErrorState, LoadingState, PageHeading, StatusPill } from './ui'
 
@@ -31,6 +31,11 @@ export function ProgressPage({
   const clients = useApiData<Cliente[]>('/clientes', token, liveRevision)
   const [clientId, setClientId] = useState(() => (initialClientId ? String(initialClientId) : ''))
   const progress = useApiData<ResultadoEntrenamiento[]>(clientId ? `/clientes/${clientId}/progreso` : null, token, liveRevision)
+  const wellness = useApiData<{ perfil: PerfilBienestar; mediciones: MedicionCorporal[] }>(
+    clientId ? `/clientes/${clientId}/bienestar` : null,
+    token,
+    liveRevision,
+  )
 
   const [exerciseMaps, setExerciseMaps] = useState<Record<string, Record<number, string>>>({})
   const [report, setReport] = useState<GraphQLReport | null>(null)
@@ -200,6 +205,45 @@ export function ProgressPage({
         {progress.error && <ErrorState error={progress.error} onRetry={() => progress.reload()} />}
         {commentError && <div className="alert alert-error" role="alert">{commentError}</div>}
         {commentNotice && <div className="alert alert-success" role="status">{commentNotice}</div>}
+        {selectedClient && (
+          <section className="shared-wellness">
+            <div className="panel-heading">
+              <div><span className="eyebrow">DATOS CON CONSENTIMIENTO</span><h2>Perfil corporal compartido</h2></div>
+            </div>
+            {wellness.loading && <LoadingState label="Comprobando permisos…" />}
+            {wellness.error && (
+              <div className="alert alert-warning" role="status">
+                El perfil y las mediciones no están disponibles. El cliente debe autorizar expresamente compartirlos.
+              </div>
+            )}
+            {wellness.data && (
+              <>
+                <p><strong>Objetivo:</strong> {wellness.data.perfil.objetivo} · <strong>Estatura:</strong> {wellness.data.perfil.estatura_cm} cm</p>
+                <p className="muted-copy">Consentimiento registrado: {wellness.data.perfil.consentimiento_compartir_en
+                  ? new Date(wellness.data.perfil.consentimiento_compartir_en).toLocaleString()
+                  : '—'}</p>
+                {wellness.data.mediciones.length > 0 ? (
+                  <div className="table-wrap">
+                    <table>
+                      <thead><tr><th>Fecha</th><th>Peso</th><th>Grasa medida</th><th>Masa muscular medida</th><th>Cintura</th></tr></thead>
+                      <tbody>
+                        {wellness.data.mediciones.map((item) => (
+                          <tr key={item.id}>
+                            <td>{item.created_at ? new Date(item.created_at).toLocaleDateString() : '—'}</td>
+                            <td>{item.peso_kg} kg</td>
+                            <td>{item.grasa_corporal_pct === undefined ? '—' : `${item.grasa_corporal_pct}%`}</td>
+                            <td>{item.masa_muscular_kg === undefined ? '—' : `${item.masa_muscular_kg} kg`}</td>
+                            <td>{item.cintura_cm === undefined ? '—' : `${item.cintura_cm} cm`}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : <p className="muted-copy">El cliente aún no registra mediciones.</p>}
+              </>
+            )}
+          </section>
+        )}
         {clientId && progress.data?.length === 0 && !progress.loading && (
           <EmptyState title="Aún no hay registros" description="Los resultados aparecerán cuando el cliente registre una sesión." />
         )}
