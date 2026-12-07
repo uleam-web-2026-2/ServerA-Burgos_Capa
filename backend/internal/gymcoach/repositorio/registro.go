@@ -49,17 +49,7 @@ func (r *Registro) RegistrarLlegada(ctx context.Context, visitanteID, origen, cu
 
 func (r *Registro) RegistrarClienteYUsuario(ctx context.Context, cliente *dominio.Cliente, usuario *sesion.Usuario, evento dominio.EventoEmbudo) error {
 	return r.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var existente sesion.Usuario
-		if err := tx.Where("nombre = ?", usuario.Nombre).First(&existente).Error; err == nil {
-			return dominio.ErrUsuarioDuplicado
-		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-			return err
-		}
-
-		var clienteExistente dominio.Cliente
-		if err := tx.Where("correo = ?", cliente.Correo).First(&clienteExistente).Error; err == nil {
-			return dominio.ErrUsuarioDuplicado
-		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		if err := validarRegistroDisponible(tx, usuario.Nombre, cliente.Correo); err != nil {
 			return err
 		}
 
@@ -88,36 +78,89 @@ func (r *Registro) RegistrarClienteYUsuario(ctx context.Context, cliente *domini
 		clienteID := cliente.ID
 		usuario.ClienteID = &clienteID
 		if err := tx.Create(usuario).Error; err != nil {
-			if strings.Contains(strings.ToLower(err.Error()), "unique") {
-				return dominio.ErrUsuarioDuplicado
-			}
+			return errorDeRegistro(err)
+		}
+
+		return vincularEventoRegistro(tx, usuario.ID, &clienteID, evento)
+	})
+}
+
+func (r *Registro) RegistrarEntrenadorYUsuario(ctx context.Context, entrenador *dominio.Entrenador, usuario *sesion.Usuario, evento dominio.EventoEmbudo) error {
+	return r.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := validarRegistroDisponible(tx, usuario.Nombre, entrenador.Correo); err != nil {
 			return err
 		}
-
-		usuarioID := usuario.ID
-		if evento.VisitanteID != "" {
-			var previo dominio.EventoEmbudo
-			if err := tx.Where("visitante_id = ?", evento.VisitanteID).First(&previo).Error; err == nil {
-				previo.UsuarioID = &usuarioID
-				previo.ClienteID = &clienteID
-				previo.AceptaContacto = evento.AceptaContacto
-				previo.CorreoContacto = evento.CorreoContacto
-				previo.FechaRegistro = evento.FechaRegistro
-				if previo.Cupon == "" && evento.Cupon != "" {
-					previo.Cupon = evento.Cupon
-					previo.Origen = evento.Origen
-				}
-				return tx.Save(&previo).Error
-			}
+		if err := tx.Create(entrenador).Error; err != nil {
+			return errorDeRegistro(err)
 		}
 
-		if evento.VisitanteID == "" {
-			evento.VisitanteID = fmt.Sprintf("reg-%d-%d", usuarioID, time.Now().UnixNano())
+		entrenadorID := entrenador.ID
+		usuario.EntrenadorID = &entrenadorID
+		if err := tx.Create(usuario).Error; err != nil {
+			return errorDeRegistro(err)
 		}
-		evento.UsuarioID = &usuarioID
-		evento.ClienteID = &clienteID
-		return tx.Create(&evento).Error
+		return vincularEventoRegistro(tx, usuario.ID, nil, evento)
 	})
+}
+
+func validarRegistroDisponible(tx *gorm.DB, nombreUsuario, correo string) error {
+	var usuario sesion.Usuario
+	if err := tx.Where("nombre = ?", nombreUsuario).First(&usuario).Error; err == nil {
+		return dominio.ErrUsuarioDuplicado
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
+
+	var cliente dominio.Cliente
+	if err := tx.Where("correo = ?", correo).First(&cliente).Error; err == nil {
+		return dominio.ErrUsuarioDuplicado
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
+
+	var entrenador dominio.Entrenador
+	if err := tx.Where("correo = ?", correo).First(&entrenador).Error; err == nil {
+		return dominio.ErrUsuarioDuplicado
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
+	return nil
+}
+
+func errorDeRegistro(err error) error {
+	if strings.Contains(strings.ToLower(err.Error()), "unique") {
+		return dominio.ErrUsuarioDuplicado
+	}
+	return err
+}
+
+func vincularEventoRegistro(tx *gorm.DB, usuarioID uint, clienteID *uint, evento dominio.EventoEmbudo) error {
+	if evento.VisitanteID != "" {
+		var previo dominio.EventoEmbudo
+		err := tx.Where("visitante_id = ?", evento.VisitanteID).First(&previo).Error
+		if err == nil {
+			previo.UsuarioID = &usuarioID
+			previo.ClienteID = clienteID
+			previo.AceptaContacto = evento.AceptaContacto
+			previo.CorreoContacto = evento.CorreoContacto
+			previo.FechaRegistro = evento.FechaRegistro
+			if previo.Cupon == "" && evento.Cupon != "" {
+				previo.Cupon = evento.Cupon
+				previo.Origen = evento.Origen
+			}
+			return tx.Save(&previo).Error
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+	}
+
+	if evento.VisitanteID == "" {
+		evento.VisitanteID = fmt.Sprintf("reg-%d-%d", usuarioID, time.Now().UnixNano())
+	}
+	evento.UsuarioID = &usuarioID
+	evento.ClienteID = clienteID
+	return tx.Create(&evento).Error
 }
 
 func (r *Registro) MarcarEmbudoCompletado(ctx context.Context, clienteID uint, ahora time.Time) error {

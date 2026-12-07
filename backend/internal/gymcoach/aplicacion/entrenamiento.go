@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/gymcoach/dominio"
 )
@@ -43,6 +44,7 @@ type EjercicioExterno struct {
 
 var ErrCatalogoExternoNoConfigurado = errors.New("catálogo externo no configurado")
 var ErrEjercicioExternoNoEncontrado = errors.New("ejercicio externo no encontrado")
+var ErrComentarioInvalido = errors.New("comentario inválido")
 
 // ServicioEntrenamiento coordina catálogo de ejercicios, planificación y resultados.
 type ServicioEntrenamiento struct {
@@ -50,8 +52,16 @@ type ServicioEntrenamiento struct {
 	catalogo    CatalogoEjerciciosExterno
 }
 
-func NuevoServicioEntrenamiento(repositorio RepositorioEntrenamiento, catalogo CatalogoEjerciciosExterno) *ServicioEntrenamiento {
-	return &ServicioEntrenamiento{repositorio: repositorio, catalogo: catalogo}
+type repositorioComentarios interface {
+	CrearComentarioEntrenador(context.Context, dominio.Actor, uint, uint, string) (dominio.ComentarioEntrenamiento, error)
+}
+
+func NuevoServicioEntrenamiento(repositorio RepositorioEntrenamiento, catalogos ...CatalogoEjerciciosExterno) *ServicioEntrenamiento {
+	servicio := &ServicioEntrenamiento{repositorio: repositorio}
+	if len(catalogos) > 0 {
+		servicio.catalogo = catalogos[0]
+	}
+	return servicio
 }
 
 func (s *ServicioEntrenamiento) ListarEjercicios(ctx context.Context, categoria, nivel string) ([]dominio.Ejercicio, error) {
@@ -180,4 +190,26 @@ func (s *ServicioEntrenamiento) RegistrarResultado(ctx context.Context, rutinaID
 
 func (s *ServicioEntrenamiento) ListarProgresoCliente(ctx context.Context, clienteID uint) ([]dominio.ResultadoEntrenamiento, error) {
 	return s.repositorio.ListarProgresoCliente(ctx, clienteID)
+}
+
+func (s *ServicioEntrenamiento) ListarProgresoPropio(ctx context.Context, actor dominio.Actor) ([]dominio.ResultadoEntrenamiento, error) {
+	if !actorValido(actor, dominio.RolCliente) {
+		return nil, dominio.ErrPermisoDenegado
+	}
+	return s.repositorio.ListarProgresoCliente(ctx, actor.ClienteID)
+}
+
+func (s *ServicioEntrenamiento) CrearComentarioPropio(ctx context.Context, actor dominio.Actor, clienteID, resultadoID uint, texto string) (dominio.ComentarioEntrenamiento, error) {
+	if !actorValido(actor, dominio.RolEntrenador) {
+		return dominio.ComentarioEntrenamiento{}, dominio.ErrPermisoDenegado
+	}
+	texto = strings.TrimSpace(texto)
+	if clienteID == 0 || resultadoID == 0 || texto == "" || utf8.RuneCountInString(texto) > 2000 {
+		return dominio.ComentarioEntrenamiento{}, ErrComentarioInvalido
+	}
+	repo, ok := s.repositorio.(repositorioComentarios)
+	if !ok {
+		return dominio.ComentarioEntrenamiento{}, errors.New("el repositorio no admite comentarios de entrenador")
+	}
+	return repo.CrearComentarioEntrenador(ctx, actor, clienteID, resultadoID, texto)
 }

@@ -23,6 +23,7 @@ type Manejador struct {
 	ServicioClientes      *aplicacion.ServicioClientes
 	ServicioRutinas       *aplicacion.ServicioRutinas
 	ServicioEntrenamiento *aplicacion.ServicioEntrenamiento
+	ServicioPlantillas    *aplicacion.ServicioPlantillas
 	ServicioRegistro      *aplicacion.ServicioRegistro
 	ServicioPagos         *aplicacion.ServicioPagos
 	ServicioReportes      *aplicacion.ServicioReportes
@@ -51,6 +52,7 @@ func (m *Manejador) Rutas(r chi.Router, tokens *sesion.Tokens) {
 	// Nivel 2 · Con sesión: antes del manejador corre el guardia.
 	conSesion := r.With(tokens.Autenticar)
 	conSesion.Get("/mis/rutinas", m.listarMisRutinas)
+	conSesion.Get("/rutinas", m.listarRutinas)
 	conSesion.Get("/rutinas/{id}", m.verRutina)
 	conSesion.Get("/ejercicios", m.listarEjercicios)
 	conSesion.Get("/ejercicios/wger", m.buscarEjerciciosWger)
@@ -60,7 +62,6 @@ func (m *Manejador) Rutas(r chi.Router, tokens *sesion.Tokens) {
 	soloEntrenador := conSesion.With(sesion.SoloRol(sesion.RolEntrenador))
 	soloEntrenador.Get("/clientes", m.listarClientes)
 	soloEntrenador.Post("/clientes", m.crearCliente)
-	soloEntrenador.Get("/rutinas", m.listarRutinas)
 	soloEntrenador.Post("/rutinas", m.crearRutina)
 	soloEntrenador.Put("/rutinas/{id}", m.actualizarRutina)
 	soloEntrenador.Delete("/rutinas/{id}", m.borrarRutina)
@@ -68,10 +69,15 @@ func (m *Manejador) Rutas(r chi.Router, tokens *sesion.Tokens) {
 	soloEntrenador.Post("/ejercicios/wger/{id}/importar", m.importarEjercicioWger)
 	soloEntrenador.Post("/rutinas/{id}/ejercicios", m.asignarEjercicioRutina)
 	soloEntrenador.Get("/clientes/{id}/progreso", m.verProgresoCliente)
+	soloEntrenador.Post("/clientes/{id}/progreso/{resultadoID}/comentarios", m.crearComentarioEntrenador)
+	soloEntrenador.Get("/plantillas", m.listarPlantillas)
+	soloEntrenador.Post("/plantillas", m.crearPlantilla)
+	soloEntrenador.Post("/plantillas/{id}/asignar", m.asignarPlantilla)
 	soloEntrenador.Post("/graphql", m.manejarGraphQL)
 
 	// Nivel 3 · Solo clientes: el cambio de estado es de quien sigue la rutina.
 	soloCliente := conSesion.With(sesion.SoloRol(sesion.RolCliente))
+	soloCliente.Get("/mi/progreso", m.verMiProgreso)
 	soloCliente.Patch("/rutinas/{id}", m.cambiarEstado)
 	soloCliente.Post("/rutinas/{id}/resultados", m.registrarResultado)
 	postLimitado(soloCliente, "/ordenes-pago", m.iniciarPago, m.LimitarPagos)
@@ -670,6 +676,28 @@ func (m *Manejador) registrarResultado(w http.ResponseWriter, r *http.Request) {
 	}
 	slog.Info("resultado_registrado", "usuario", sesionActual.Nombre, "rol", sesionActual.Rol, "rutina_id", rutinaID, "resultado_id", resultado.ID, "resultado", "creado")
 	respuesta.Exito(w, http.StatusCreated, resultado)
+}
+
+func (m *Manejador) verMiProgreso(w http.ResponseWriter, r *http.Request) {
+	if m.ServicioEntrenamiento == nil {
+		respuesta.Error(w, http.StatusInternalServerError, "servicio_no_configurado", "No se pudo obtener el progreso")
+		return
+	}
+	actor, ok := actorDePeticion(r)
+	if !ok {
+		respuesta.Error(w, http.StatusUnauthorized, "sin_sesion", "se requiere una sesión válida")
+		return
+	}
+	resultados, err := m.ServicioEntrenamiento.ListarProgresoPropio(r.Context(), actor)
+	if errors.Is(err, dominio.ErrPermisoDenegado) {
+		respuesta.Error(w, http.StatusForbidden, "cliente_no_vinculado", "La cuenta no tiene un perfil de cliente asociado")
+		return
+	}
+	if err != nil {
+		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo obtener el progreso")
+		return
+	}
+	respuesta.Exito(w, http.StatusOK, resultados)
 }
 
 func (m *Manejador) verProgresoCliente(w http.ResponseWriter, r *http.Request) {

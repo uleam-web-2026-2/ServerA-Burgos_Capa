@@ -83,6 +83,38 @@ CREATE TABLE rutina_ejercicios (
 CREATE UNIQUE INDEX idx_rutina_ejercicio_dia ON rutina_ejercicios (rutina_id, ejercicio_id, dia);
 CREATE INDEX idx_rutina_ejercicios_deleted_at ON rutina_ejercicios (deleted_at);
 
+CREATE TABLE plantillas_rutina (
+    id BIGSERIAL PRIMARY KEY,
+    created_at TIMESTAMPTZ,
+    updated_at TIMESTAMPTZ,
+    deleted_at TIMESTAMPTZ,
+    entrenador_id BIGINT NOT NULL REFERENCES entrenadores(id),
+    titulo TEXT NOT NULL,
+    descripcion TEXT NOT NULL,
+    dias_semana BIGINT NOT NULL CHECK (dias_semana BETWEEN 1 AND 7)
+);
+
+CREATE INDEX idx_plantillas_rutina_entrenador_id ON plantillas_rutina (entrenador_id);
+CREATE INDEX idx_plantillas_rutina_deleted_at ON plantillas_rutina (deleted_at);
+
+CREATE TABLE plantillas_rutina_ejercicios (
+    id BIGSERIAL PRIMARY KEY,
+    created_at TIMESTAMPTZ,
+    updated_at TIMESTAMPTZ,
+    deleted_at TIMESTAMPTZ,
+    plantilla_id BIGINT NOT NULL REFERENCES plantillas_rutina(id),
+    ejercicio_id BIGINT NOT NULL REFERENCES ejercicios(id),
+    dia BIGINT NOT NULL CHECK (dia BETWEEN 1 AND 7),
+    series BIGINT NOT NULL CHECK (series > 0),
+    repeticiones BIGINT NOT NULL CHECK (repeticiones > 0),
+    rango_rpe TEXT NOT NULL,
+    descanso_seg BIGINT NOT NULL CHECK (descanso_seg >= 0),
+    notas TEXT
+);
+
+CREATE UNIQUE INDEX idx_plantilla_ejercicio_dia ON plantillas_rutina_ejercicios (plantilla_id, ejercicio_id, dia);
+CREATE INDEX idx_plantillas_rutina_ejercicios_deleted_at ON plantillas_rutina_ejercicios (deleted_at);
+
 CREATE TABLE resultados_entrenamiento (
     id BIGSERIAL PRIMARY KEY,
     created_at TIMESTAMPTZ,
@@ -103,6 +135,20 @@ CREATE TABLE resultados_entrenamiento (
 );
 
 CREATE INDEX idx_resultados_cliente ON resultados_entrenamiento (cliente_id, created_at);
+
+CREATE TABLE comentarios_entrenamiento (
+    id BIGSERIAL PRIMARY KEY,
+    created_at TIMESTAMPTZ,
+    updated_at TIMESTAMPTZ,
+    deleted_at TIMESTAMPTZ,
+    resultado_entrenamiento_id BIGINT NOT NULL REFERENCES resultados_entrenamiento(id),
+    entrenador_id BIGINT NOT NULL REFERENCES entrenadores(id),
+    texto VARCHAR(2000) NOT NULL
+);
+
+CREATE INDEX idx_comentarios_entrenamiento_resultado_entrenamiento_id ON comentarios_entrenamiento (resultado_entrenamiento_id);
+CREATE INDEX idx_comentarios_entrenamiento_entrenador_id ON comentarios_entrenamiento (entrenador_id);
+CREATE INDEX idx_comentarios_entrenamiento_deleted_at ON comentarios_entrenamiento (deleted_at);
 
 CREATE TABLE usuarios (
     id BIGSERIAL PRIMARY KEY,

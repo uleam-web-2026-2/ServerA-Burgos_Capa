@@ -68,9 +68,10 @@ func TestRutinasDelActorFiltraPorCuentaVinculada(t *testing.T) {
 		})
 	}
 
-	actorCliente := dominio.Actor{UsuarioID: 84, Rol: dominio.RolCliente, ClienteID: 9}
-	if _, err := (&Rutinas{DB: db}).ListarRutinasPropias(context.Background(), actorCliente, ""); err != nil {
-		t.Fatalf("el repositorio debe admitir el listado filtrado del cliente: %v", err)
+	if _, err := (&Rutinas{DB: db}).ListarRutinasPropias(context.Background(), dominio.Actor{
+		UsuarioID: 84, Rol: dominio.RolCliente, ClienteID: 9,
+	}, ""); err != nil {
+		t.Fatalf("el cliente autenticado debe poder listar sus propias rutinas: %v", err)
 	}
 }
 

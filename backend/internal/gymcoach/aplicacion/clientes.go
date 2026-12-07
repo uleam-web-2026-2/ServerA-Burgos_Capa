@@ -2,10 +2,13 @@ package aplicacion
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/gymcoach/dominio"
 )
+
+var ErrDatosClienteInvalidos = errors.New("datos de cliente inválidos")
 
 // RepositorioClientes abstrae la persistencia de clientes y entrenadores.
 type RepositorioClientes interface {
@@ -13,6 +16,10 @@ type RepositorioClientes interface {
 	CrearCliente(ctx context.Context, cliente *dominio.Cliente) error
 	ListarClientesPorEntrenador(ctx context.Context, entrenadorID uint, estado string) ([]dominio.Cliente, error)
 	PerteneceAEntrenador(ctx context.Context, clienteID, entrenadorID uint) (bool, error)
+}
+
+type repositorioClientesPropios interface {
+	ActualizarClientePropio(context.Context, dominio.Actor, uint, dominio.Cliente) (dominio.Cliente, error)
 }
 
 // ServicioClientes coordina los casos de uso de clientes.
@@ -73,6 +80,32 @@ func (s *ServicioClientes) CrearPropio(ctx context.Context, actor dominio.Actor,
 		return ClienteSalida{}, dominio.ErrPermisoDenegado
 	}
 	return s.Crear(ctx, entrada)
+}
+
+func (s *ServicioClientes) ActualizarPropio(ctx context.Context, actor dominio.Actor, clienteID uint, entrada ClienteActualizacion) (ClienteSalida, error) {
+	if !actorValido(actor, dominio.RolEntrenador) {
+		return ClienteSalida{}, dominio.ErrPermisoDenegado
+	}
+	entrada.Nombre = strings.TrimSpace(entrada.Nombre)
+	entrada.Correo = strings.TrimSpace(entrada.Correo)
+	entrada.Objetivo = strings.TrimSpace(entrada.Objetivo)
+	if clienteID == 0 || entrada.Nombre == "" || entrada.Objetivo == "" || !strings.Contains(entrada.Correo, "@") {
+		return ClienteSalida{}, ErrDatosClienteInvalidos
+	}
+	repo, ok := s.repositorio.(repositorioClientesPropios)
+	if !ok {
+		return ClienteSalida{}, errors.New("el repositorio no admite actualizar perfiles propios")
+	}
+	cliente, err := repo.ActualizarClientePropio(ctx, actor, clienteID, dominio.Cliente{
+		Nombre:       entrada.Nombre,
+		Correo:       entrada.Correo,
+		Objetivo:     entrada.Objetivo,
+		EntrenadorID: actor.EntrenadorID,
+	})
+	if err != nil {
+		return ClienteSalida{}, err
+	}
+	return ClienteSalidaDesdeDominio(cliente), nil
 }
 
 func actorValido(actor dominio.Actor, rol string) bool {

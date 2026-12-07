@@ -6,15 +6,17 @@ import (
 )
 
 var (
-	ErrRutinaNoEncontrada  = errors.New("rutina no encontrada")
-	ErrClienteInvalido     = errors.New("cliente no encontrado")
-	ErrEstadoModificado    = errors.New("el estado de la rutina fue modificado")
-	ErrEntrenadorInvalido  = errors.New("entrenador no encontrado")
-	ErrClienteNoGuardado   = errors.New("no se pudo guardar el cliente")
-	ErrEjercicioInvalido   = errors.New("ejercicio no encontrado")
-	ErrEjercicioNoGuardado = errors.New("no se pudo guardar el ejercicio")
-	ErrAsignacionInvalida  = errors.New("asignación de ejercicio no válida")
-	ErrPermisoDenegado     = errors.New("permiso denegado")
+	ErrRutinaNoEncontrada    = errors.New("rutina no encontrada")
+	ErrClienteInvalido       = errors.New("cliente no encontrado")
+	ErrEstadoModificado      = errors.New("el estado de la rutina fue modificado")
+	ErrEntrenadorInvalido    = errors.New("entrenador no encontrado")
+	ErrClienteNoGuardado     = errors.New("no se pudo guardar el cliente")
+	ErrEjercicioInvalido     = errors.New("ejercicio no encontrado")
+	ErrEjercicioNoGuardado   = errors.New("no se pudo guardar el ejercicio")
+	ErrAsignacionInvalida    = errors.New("asignación de ejercicio no válida")
+	ErrPlantillaNoEncontrada = errors.New("plantilla no encontrada")
+	ErrResultadoNoEncontrado = errors.New("resultado no encontrado")
+	ErrPermisoDenegado       = errors.New("permiso denegado")
 )
 
 var EstadosValidos = map[string]bool{

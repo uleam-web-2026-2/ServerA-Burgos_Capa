@@ -53,3 +53,31 @@ func (r *Clientes) PerteneceAEntrenador(ctx context.Context, clienteID, entrenad
 	}
 	return err == nil, err
 }
+
+func (r *Clientes) ActualizarClientePropio(ctx context.Context, actor dominio.Actor, clienteID uint, cambios dominio.Cliente) (dominio.Cliente, error) {
+	if !actorValido(actor, dominio.RolEntrenador) {
+		return dominio.Cliente{}, dominio.ErrPermisoDenegado
+	}
+	resultado := r.DB.WithContext(ctx).Model(&dominio.Cliente{}).
+		Where("id = ? AND entrenador_id = ?", clienteID, actor.EntrenadorID).
+		Updates(map[string]any{
+			"nombre":   cambios.Nombre,
+			"correo":   cambios.Correo,
+			"objetivo": cambios.Objetivo,
+		})
+	if resultado.Error != nil {
+		return dominio.Cliente{}, fmt.Errorf("%w: %w", dominio.ErrClienteNoGuardado, resultado.Error)
+	}
+	if resultado.RowsAffected == 0 {
+		return dominio.Cliente{}, dominio.ErrClienteInvalido
+	}
+
+	var cliente dominio.Cliente
+	err := r.DB.WithContext(ctx).
+		Where("id = ? AND entrenador_id = ?", clienteID, actor.EntrenadorID).
+		First(&cliente).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return dominio.Cliente{}, dominio.ErrClienteInvalido
+	}
+	return cliente, err
+}

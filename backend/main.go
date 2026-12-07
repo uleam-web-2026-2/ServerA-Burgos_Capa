@@ -124,6 +124,7 @@ func main() {
 		&repositorio.Entrenamiento{DB: db},
 		wger.NewClient(),
 	)
+	servicioPlantillas := aplicacion.NuevoServicioPlantillas(&repositorio.Plantillas{DB: db})
 	modeloIA, err := ia.NuevoAdaptador(
 		cfg.IAProveedor,
 		map[string]string{"gemini": cfg.GeminiAPIKey, "groq": cfg.GroqAPIKey}[cfg.IAProveedor],
@@ -146,6 +147,7 @@ func main() {
 			ServicioClientes:      servicioClientes,
 			ServicioRutinas:       servicioRutinas,
 			ServicioEntrenamiento: servicioEntrenamiento,
+			ServicioPlantillas:    servicioPlantillas,
 			ServicioRegistro:      servicioRegistro,
 			ServicioPagos:         servicioPagos,
 			ServicioReportes:      servicioReportes,

@@ -29,6 +29,14 @@ func (repositorioRegistroManejadorPrueba) RegistrarClienteYUsuario(_ context.Con
 	return nil
 }
 
+func (repositorioRegistroManejadorPrueba) RegistrarEntrenadorYUsuario(_ context.Context, entrenador *dominio.Entrenador, usuario *sesion.Usuario, _ dominio.EventoEmbudo) error {
+	entrenador.ID = 1
+	usuario.ID = 1
+	entrenadorID := entrenador.ID
+	usuario.EntrenadorID = &entrenadorID
+	return nil
+}
+
 func (repositorioRegistroManejadorPrueba) MarcarEmbudoCompletado(context.Context, uint, time.Time) error {
 	return nil
 }

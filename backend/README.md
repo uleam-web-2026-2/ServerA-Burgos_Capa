@@ -49,51 +49,30 @@ servicio de PostgreSQL, el nombre de la base, el usuario, la contraseña y el
 puerto. No comparta ni suba `.env`; el archivo de ejemplo no debe contener
 credenciales reales.
 
-Este proyecto reutiliza el PostgreSQL existente `gymcoach-db`; no ejecute un
-`docker run` para crear otro servidor o base. Si el contenedor existente no está
-disponible, deténgase y confirme antes de aprovisionar otro.
+Con Docker puede iniciar PostgreSQL así:
+
+```bash
+docker run --name gymcoach-db -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=gymcoach -p 5432:5432 -d postgres:16
+```
+
+Si PostgreSQL ya ocupa el puerto local `5432` en Windows, publique Docker en `5433` con `-p 5433:5432` y cambie el puerto de `DATABASE_URL` en `.env` a `5433`.
 
 No reutilice las credenciales de ejemplo fuera de una máquina local. El archivo `.env` está excluido del repositorio.
 Para preparar la publicación HTTPS y configurar proxies confiables, consulte
 [docs/despliegue.md](docs/despliegue.md).
 
-### Compose local con PostgreSQL existente
-
-`compose.yaml` reutiliza el contenedor PostgreSQL `gymcoach-db` en `host.docker.internal:5432`;
-no crea otro servidor PostgreSQL. Inicie ese contenedor antes de Compose y copie
-`.env.compose.example` a `.env.compose`. Configure `POSTGRES_USER` y
-`POSTGRES_PASSWORD` con las credenciales existentes del contenedor y mantenga
-`POSTGRES_DB=gymcoach`.
-El puerto publicado de la API queda limitado a `127.0.0.1`; el túnel temporal
-puede llegar a la API local sin publicar el puerto de la API en la red local.
-
-Desde `backend/`, ejecute:
-
-```bash
-docker start gymcoach-db
-docker compose --env-file .env.compose up -d --build
-```
-
-La migración amplía la base `gymcoach` existente. El servicio de pagos guarda
-su tabla `pagos_transacciones` en esa misma base, con un usuario PostgreSQL
-restringido a sus tablas; no se crea otra base ni otro servidor. No se copian
-datos ni se elimina el volumen existente. `docker compose down` detiene los
-servicios de la aplicación, pero no el contenedor `gymcoach-db`.
-
 ## API disponible
 
 Todas las respuestas JSON correctas usan la envoltura `ok` y `datos`; los errores usan `ok` y `error`.
-Se limitan login/registro a 5 solicitudes por IP/minuto, embudo a 30 por IP/minuto,
-emisión de tickets a 20 por usuario/minuto y órdenes de pago a 5 por
-usuario/minuto. Los contadores son por instancia.
 
 | Método y ruta | Función |
 | --- | --- |
+| `POST /registro` | Público. Crea un perfil `cliente` o `entrenador` y devuelve el token de sesión; si se omite `rol`, registra un cliente. |
 | `POST /login` | Público. Recibe `usuario` y `clave`; entrega un token Bearer. |
 | `GET /clientes` | Solo entrenador. Lista clientes con entrenador y rutinas; admite filtro `?estado=`. |
 | `POST /clientes` | Solo entrenador. Crea un cliente asociado a un entrenador existente. |
-| `GET /rutinas` | Solo entrenador. Lista rutinas con su cliente; admite filtro `?estado=`. |
-| `GET /mis/rutinas` | Solo cliente. Lista rutinas asociadas a su perfil autenticado. |
+| `PUT /clientes/{id}` | Solo entrenador. Actualiza el nombre, correo y objetivo de un cliente propio. |
+| `GET /rutinas` | Cliente: lista sus rutinas; entrenador: lista las de sus clientes. Admite filtro `?estado=`. |
 | `POST /rutinas` | Solo entrenador. Crea una rutina en estado `pendiente`. |
 | `GET /rutinas/{id}` | Requiere sesión. Solo consulta una rutina propia o asignada al entrenador. |
 | `PUT /rutinas/{id}` | Solo entrenador. Actualiza datos de la rutina; no cambia el estado. |
@@ -108,37 +87,23 @@ GymCoach también permite administrar ejercicios y rendimiento:
 | --- | --- |
 | `GET /ejercicios` | Lista el catálogo por categoría o nivel. |
 | `POST /ejercicios` | Solo entrenador. Crea un ejercicio y su guía. |
-| `GET /ejercicios/wger?q=press` | Requiere sesión. Busca en el catálogo público de wger. |
-| `POST /ejercicios/wger/{id}/importar` | Solo entrenador. Importa al catálogo local y conserva atribución/licencia. |
 | `GET /rutinas/{id}/ejercicios` | Consulta los ejercicios prescritos a una rutina propia o asignada al entrenador. |
 | `POST /rutinas/{id}/ejercicios` | Solo entrenador. Asigna series, repeticiones, RPE y descanso. |
 | `POST /rutinas/{id}/resultados` | Solo cliente. Registra el trabajo realizado. |
+| `GET /mi/progreso` | Solo cliente. Consulta su historial de resultados de entrenamiento. |
 | `GET /clientes/{id}/progreso` | Solo entrenador. Consulta el historial de resultados. |
+| `POST /clientes/{id}/progreso/{resultadoID}/comentarios` | Solo entrenador responsable. Comenta el resultado de un cliente; el cliente verá el comentario en su historial. |
+| `GET, POST /plantillas` | Solo entrenador. Lista sus plantillas o crea una con ejercicios y parámetros. |
+| `POST /plantillas/{id}/asignar` | Solo entrenador. Crea una copia de la plantilla como rutina para uno de sus clientes. |
 | `GET /salud` | Público. Indica que la API está disponible. |
 | `POST /ordenes-pago` | Solo cliente. Encola una orden de pago para procesamiento asíncrono. |
 | `GET /ordenes-pago` | Solo cliente. Lista las órdenes del cliente autenticado. |
 | `POST /ordenes-pago/{id}/cancelar` | Solo el cliente propietario. Cancela una orden pendiente; no se reactiva con respuestas tardías. |
-| `POST /ws/ticket` | Requiere Bearer. Emite un ticket WebSocket de un solo uso, válido por 30 segundos. |
-| `GET /ws?ticket=...` | Handshake WebSocket; requiere el ticket y el origen autorizado. No acepta JWT en la URL. |
-| `POST /graphql` | Solo entrenador. Ejecuta consultas de reportes; requiere migraciones y datos para devolver resultados reales. |
+| `POST /graphql` | Solo entrenador. Ejecuta las consultas GraphQL del esquema publicado. |
 | `POST /reservas/interpretar` | Requiere sesión. Interpreta texto mediante el proveedor IA configurado. |
-| `GET, POST /mcp` | Endpoint JSON-RPC para las herramientas MCP; requiere `Authorization: Bearer`. JWT en query se rechaza. |
+| `GET, POST /mcp` | Endpoint JSON-RPC para las herramientas MCP; requiere token. |
 
-La secuencia permitida es `pendiente → en_progreso → completada`. Cada token se vincula a un perfil y las consultas de clientes, rutinas y progreso se limitan al propietario correspondiente. Los usuarios `ana` / `ana-2026` (cliente) y `luis` / `luis-2026` (entrenador) son credenciales ficticias; habilite la carga solo para desarrollo mediante `CARGAR_DATOS_DEMO=1`. Antes de producción aún se requieren registro y recuperación de cuenta, despliegue HTTPS y credenciales reales seguras.
-
-La búsqueda de ejercicios usa el catálogo público de [wger](https://wger.de/).
-Por ejemplo, `GET /ejercicios/wger?q=sentadilla` busca ejercicios y
-`POST /ejercicios/wger/9/importar` los copia a la base local para poder asignarlos a
-rutinas. La búsqueda devuelve hasta 50 coincidencias y el catálogo externo se
-conserva en caché durante seis horas; la
-importación repetida no duplica el registro. Se elige primero la traducción
-española disponible y, si falta, la inglesa. wger no provee nivel de dificultad,
-por lo que los importados reciben el nivel predeterminado del proyecto
-(`principiante`). Los ejercicios importados incluyen sus datos de atribución y
-licencia; consérvelos al mostrarlos o redistribuirlos. La API y las traducciones
-están documentadas en [wger API](https://wger.readthedocs.io/en/latest/api/api.html).
-No se importan imágenes porque sus datos de licencia y atribución son específicos
-por imagen y requieren un mapeo separado.
+La secuencia permitida es `pendiente → en_progreso → completada`. Cada token se vincula a un perfil y las consultas de clientes, rutinas y progreso se limitan al propietario correspondiente. El registro público acepta `rol: "cliente"` o `rol: "entrenador"` y crea el perfil correspondiente; omitir el rol conserva el registro de clientes anterior. Los usuarios `ana` / `ana-2026` (cliente) y `luis` / `luis-2026` (entrenador) son credenciales ficticias; habilite la carga solo para desarrollo mediante `CARGAR_DATOS_DEMO=1`. Antes de producción aún se requieren recuperación de cuenta, despliegue HTTPS y credenciales reales seguras.
 
 ### Pagos, IA y MCP
 
@@ -147,9 +112,7 @@ asíncrona mediante Redis y el consumidor independiente de `pagos/`. También se
 puede crear una orden DeUna (vence en 24 horas) o efectivo (vence en 2 horas);
 ambas quedan pendientes hasta vencer o cancelarse, sin una pasarela externa
 conectada. Use solo las tarjetas de prueba documentadas en [docs/pagos.md](docs/pagos.md);
-no se efectúan cobros reales. Redis recibe únicamente los últimos cuatro dígitos
-y el resultado simulado, nunca el número completo. La interfaz local se
-encuentra en [docs/pagos/](docs/pagos/).
+no se efectúan cobros reales. La interfaz local se encuentra en [docs/pagos/](docs/pagos/).
 
 La IA usa `IA_PROVEEDOR=simulado` por defecto. Para Gemini o Groq configure el
 proveedor y su clave correspondiente (`GEMINI_API_KEY` o `GROQ_API_KEY`). El

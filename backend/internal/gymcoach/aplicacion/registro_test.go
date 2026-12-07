@@ -6,16 +6,20 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/crypto/bcrypt"
+
 	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/gymcoach/dominio"
 	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/sesion"
 )
 
-type repositorioRegistroStub struct {
+type repositorioRegistroPrueba struct {
+	cliente    *dominio.Cliente
+	entrenador *dominio.Entrenador
+	usuario    *sesion.Usuario
 	evento     dominio.EventoEmbudo
-	fueLlamado bool
 }
 
-func (r *repositorioRegistroStub) RegistrarLlegada(_ context.Context, visitanteID, origen, cupon string, ahora time.Time) (dominio.EventoEmbudo, error) {
+func (*repositorioRegistroPrueba) RegistrarLlegada(_ context.Context, visitanteID, origen, cupon string, ahora time.Time) (dominio.EventoEmbudo, error) {
 	return dominio.EventoEmbudo{
 		VisitanteID:  visitanteID,
 		Origen:       origen,
@@ -24,49 +28,75 @@ func (r *repositorioRegistroStub) RegistrarLlegada(_ context.Context, visitanteI
 	}, nil
 }
 
-func (r *repositorioRegistroStub) RegistrarClienteYUsuario(_ context.Context, cliente *dominio.Cliente, _ *sesion.Usuario, evento dominio.EventoEmbudo) error {
-	r.evento = evento
-	r.fueLlamado = true
-	cliente.ID = 1
+func (r *repositorioRegistroPrueba) RegistrarClienteYUsuario(_ context.Context, cliente *dominio.Cliente, usuario *sesion.Usuario, evento dominio.EventoEmbudo) error {
+	cliente.ID = 7
+	r.cliente, r.usuario, r.evento = cliente, usuario, evento
 	return nil
 }
 
-func (r *repositorioRegistroStub) MarcarEmbudoCompletado(context.Context, uint, time.Time) error {
+func (r *repositorioRegistroPrueba) RegistrarEntrenadorYUsuario(_ context.Context, entrenador *dominio.Entrenador, usuario *sesion.Usuario, evento dominio.EventoEmbudo) error {
+	entrenador.ID = 13
+	entrenadorID := entrenador.ID
+	usuario.EntrenadorID = &entrenadorID
+	r.entrenador, r.usuario, r.evento = entrenador, usuario, evento
 	return nil
 }
 
-func TestServicioRegistroPreservaCuponDeBienvenida(t *testing.T) {
-	repositorio := &repositorioRegistroStub{}
-	servicio := NuevoServicioRegistro(repositorio)
+func (*repositorioRegistroPrueba) MarcarEmbudoCompletado(context.Context, uint, time.Time) error {
+	return nil
+}
+
+func TestServicioRegistroCreaPerfilDeEntrenador(t *testing.T) {
+	repo := &repositorioRegistroPrueba{}
+	servicio := NuevoServicioRegistro(repo)
 
 	resultado, err := servicio.Registrar(context.Background(), RegistroEntrada{
-		Nombre: "Cliente de prueba", Correo: "cliente@example.com",
-		Usuario: "cliente", Clave: "clave-segura", Origen: "directo",
-		VisitanteID: "visitante-1", Cupon: " gym20 ",
+		Nombre: "Alex Coach", Correo: "coach@example.test", Usuario: "alex",
+		Clave: "clave-segura", Rol: " ENTRENADOR ", AceptaContacto: true,
 	})
 	if err != nil {
-		t.Fatalf("Registrar() error = %v", err)
+		t.Fatalf("error inesperado al registrar entrenador: %v", err)
 	}
-	if resultado.Cupon != dominio.CuponBienvenida || repositorio.evento.Cupon != dominio.CuponBienvenida {
-		t.Fatalf("el cupón no se conservó: resultado=%q evento=%q", resultado.Cupon, repositorio.evento.Cupon)
+	if resultado.Usuario.Rol != sesion.RolEntrenador || resultado.Usuario.EntrenadorID == nil {
+		t.Fatalf("usuario de entrenador no vinculado: %+v", resultado.Usuario)
 	}
-	if repositorio.evento.VisitanteID != "visitante-1" || !repositorio.fueLlamado {
-		t.Fatalf("el registro no conservó la atribución: %+v", repositorio.evento)
+	if resultado.Cliente != nil || resultado.Entrenador == nil ||
+		resultado.Entrenador.ID != 13 || resultado.Entrenador.Nombre != "Alex Coach" {
+		t.Fatalf("perfil devuelto incorrectamente: %+v", resultado)
+	}
+	if repo.evento.CorreoContacto != "coach@example.test" {
+		t.Fatalf("correo de contacto incorrecto: %q", repo.evento.CorreoContacto)
+	}
+	if err := bcrypt.CompareHashAndPassword([]byte(resultado.Usuario.ClaveHash), []byte("clave-segura")); err != nil {
+		t.Fatal("la contraseña no se guardó como hash bcrypt")
 	}
 }
 
-func TestServicioRegistroRechazaCuponDesconocido(t *testing.T) {
-	repositorio := &repositorioRegistroStub{}
-	servicio := NuevoServicioRegistro(repositorio)
-
-	_, err := servicio.Registrar(context.Background(), RegistroEntrada{
-		Nombre: "Cliente de prueba", Correo: "cliente@example.com",
-		Usuario: "cliente", Clave: "clave-segura", Cupon: "NO-EXISTE",
+func TestServicioRegistroConservaElRegistroDeClientePorDefecto(t *testing.T) {
+	repo := &repositorioRegistroPrueba{}
+	resultado, err := NuevoServicioRegistro(repo).Registrar(context.Background(), RegistroEntrada{
+		Nombre: "Dana", Correo: "dana@example.test", Usuario: "dana", Clave: "clave-segura",
 	})
-	if !errors.Is(err, dominio.ErrCuponInvalido) {
-		t.Fatalf("Registrar() error = %v, se esperaba ErrCuponInvalido", err)
+	if err != nil {
+		t.Fatalf("error inesperado al registrar cliente: %v", err)
 	}
-	if repositorio.fueLlamado {
-		t.Fatal("se persistió el registro con un cupón inválido")
+	if resultado.Usuario.Rol != sesion.RolCliente || resultado.Cliente == nil || resultado.Entrenador != nil {
+		t.Fatalf("registro de cliente inesperado: %+v", resultado)
+	}
+	if resultado.Cliente.Objetivo != "Mejorar condición física" {
+		t.Fatalf("objetivo predeterminado inesperado: %q", resultado.Cliente.Objetivo)
+	}
+}
+
+func TestServicioRegistroRechazaRolDesconocido(t *testing.T) {
+	repo := &repositorioRegistroPrueba{}
+	_, err := NuevoServicioRegistro(repo).Registrar(context.Background(), RegistroEntrada{
+		Nombre: "Dana", Correo: "dana@example.test", Usuario: "dana", Clave: "clave-segura", Rol: "admin",
+	})
+	if !errors.Is(err, ErrRolRegistroInvalido) {
+		t.Fatalf("esperado ErrRolRegistroInvalido, obtenido %v", err)
+	}
+	if repo.usuario != nil {
+		t.Fatal("un rol inválido no debe persistir un usuario")
 	}
 }
