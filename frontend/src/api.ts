@@ -59,6 +59,28 @@ export interface EjercicioRutina {
   notas?: string
 }
 
+export interface EjercicioPlantilla {
+  id: number
+  plantilla_id: number
+  ejercicio_id: number
+  ejercicio?: Ejercicio
+  dia: number
+  series: number
+  repeticiones: number
+  rango_rpe: string
+  descanso_seg: number
+  notas?: string
+}
+
+export interface PlantillaRutina {
+  id: number
+  entrenador_id: number
+  titulo: string
+  descripcion: string
+  dias_semana: number
+  ejercicios?: EjercicioPlantilla[]
+}
+
 export interface OrdenPago {
   id: number
   plan: string
@@ -82,6 +104,15 @@ export interface ResultadoEntrenamiento {
   rpe: number
   sensacion?: string
   notas?: string
+  comentarios?: ComentarioEntrenamiento[]
+  created_at?: string
+}
+
+export interface ComentarioEntrenamiento {
+  id: number
+  entrenador_id: number
+  entrenador?: { nombre: string }
+  texto: string
   created_at?: string
 }
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { apiRequest, type Cliente, type EjercicioRutina, type ResultadoEntrenamiento, useApiData } from './api'
 import { RefreshIcon } from './icons'
 import { EmptyState, ErrorState, LoadingState, PageHeading, StatusPill } from './ui'
@@ -38,6 +38,10 @@ export function ProgressPage({
   const [reportLoading, setReportLoading] = useState(false)
   const [reportRevision, setReportRevision] = useState(0)
   const [expandedClientReport, setExpandedClientReport] = useState<number | null>(null)
+  const [commentDrafts, setCommentDrafts] = useState<Record<number, string>>({})
+  const [savingCommentId, setSavingCommentId] = useState<number | null>(null)
+  const [commentError, setCommentError] = useState('')
+  const [commentNotice, setCommentNotice] = useState('')
 
   const selectedClient = useMemo(
     () => clients.data?.find((item) => String(item.id) === clientId) ?? null,
@@ -141,6 +145,29 @@ export function ProgressPage({
     [report],
   )
 
+  async function saveComment(event: FormEvent<HTMLFormElement>, resultId: number) {
+    event.preventDefault()
+    const texto = commentDrafts[resultId]?.trim()
+    if (!clientId || !texto) return
+    setSavingCommentId(resultId)
+    setCommentError('')
+    setCommentNotice('')
+    try {
+      await apiRequest(`/clientes/${clientId}/progreso/${resultId}/comentarios`, {
+        token,
+        method: 'POST',
+        body: { texto },
+      })
+      setCommentDrafts((current) => ({ ...current, [resultId]: '' }))
+      setCommentNotice('Comentario enviado al cliente.')
+      progress.reload()
+    } catch (reason) {
+      setCommentError(reason instanceof Error ? reason.message : 'No se pudo guardar el comentario.')
+    } finally {
+      setSavingCommentId(null)
+    }
+  }
+
   return (
     <>
       <PageHeading
@@ -171,6 +198,8 @@ export function ProgressPage({
         {clients.error && <ErrorState error={clients.error} onRetry={() => clients.reload()} />}
         {progress.loading && <LoadingState label="Cargando historial del cliente…" />}
         {progress.error && <ErrorState error={progress.error} onRetry={() => progress.reload()} />}
+        {commentError && <div className="alert alert-error" role="alert">{commentError}</div>}
+        {commentNotice && <div className="alert alert-success" role="status">{commentNotice}</div>}
         {clientId && progress.data?.length === 0 && !progress.loading && (
           <EmptyState title="Aún no hay registros" description="Los resultados aparecerán cuando el cliente registre una sesión." />
         )}
@@ -200,6 +229,7 @@ export function ProgressPage({
                   <th>RPE</th>
                   <th>Sensación</th>
                   <th>Notas</th>
+                  <th>Comentarios</th>
                 </tr>
               </thead>
               <tbody>
@@ -213,6 +243,27 @@ export function ProgressPage({
                     <td>{result.rpe}/10</td>
                     <td>{result.sensacion ? <span className={`feeling-pill feeling-${result.sensacion}`}>{result.sensacion}</span> : '—'}</td>
                     <td className="notes-cell">{result.notas || '—'}</td>
+                    <td className="notes-cell">
+                      {result.comentarios?.map((comment) => (
+                        <p key={comment.id}>
+                          <strong>{comment.entrenador?.nombre ?? 'Entrenador'}:</strong> {comment.texto}
+                        </p>
+                      ))}
+                      <form className="compact-form" onSubmit={(event) => void saveComment(event, result.id)}>
+                        <textarea
+                          value={commentDrafts[result.id] ?? ''}
+                          onChange={(event) => setCommentDrafts((current) => ({ ...current, [result.id]: event.target.value }))}
+                          rows={2}
+                          maxLength={2000}
+                          required
+                          aria-label={`Comentario para el resultado ${result.id}`}
+                          placeholder="Deja una observación al cliente…"
+                        />
+                        <button type="submit" className="button button-small button-quiet" disabled={savingCommentId === result.id}>
+                          {savingCommentId === result.id ? 'Enviando…' : 'Comentar'}
+                        </button>
+                      </form>
+                    </td>
                   </tr>
                 ))}
               </tbody>

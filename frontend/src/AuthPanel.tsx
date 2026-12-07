@@ -19,6 +19,7 @@ interface AuthResponse {
 export function AuthPanel({ mode, coupon, onModeChange, onAuthenticated }: AuthPanelProps) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [role, setRole] = useState<'cliente' | 'entrenador'>('cliente')
   const activeCoupon = coupon || sessionStorage.getItem('gymcoach-coupon') || 'GYM20'
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -44,6 +45,7 @@ export function AuthPanel({ mode, coupon, onModeChange, onAuthenticated }: AuthP
             correo: String(form.get('correo') ?? ''),
             usuario: String(form.get('usuario') ?? ''),
             clave: String(form.get('clave') ?? ''),
+            rol: role,
             objetivo: String(form.get('objetivo') ?? ''),
             origen: visitorSource(),
             visitante_id: visitorId(),
@@ -147,6 +149,13 @@ export function AuthPanel({ mode, coupon, onModeChange, onAuthenticated }: AuthP
           <label>Usuario<input name="usuario" autoComplete="username" required maxLength={80} /></label>
           <label>Contraseña<input name="clave" type="password" autoComplete={isRegister ? 'new-password' : 'current-password'} minLength={isRegister ? 6 : undefined} required /></label>
           {isRegister && <>
+            <label>
+              Tipo de cuenta
+              <select value={role} onChange={(event) => setRole(event.target.value === 'entrenador' ? 'entrenador' : 'cliente')}>
+                <option value="cliente">Cliente</option>
+                <option value="entrenador">Entrenador</option>
+              </select>
+            </label>
             <label>¿Qué te gustaría mejorar? <span className="optional">(opcional)</span><textarea name="objetivo" rows={2} maxLength={300} placeholder="Ej. ganar fuerza y crear un hábito" /></label>
             <label className="check-label"><input type="checkbox" name="acepta_contacto" /><span>Acepto que GymCoach me contacte sobre mi cuenta. Es opcional.</span></label>
             <p className="privacy-copy">Usamos tus datos para gestionar la cuenta y el entrenamiento. No incluyas información médica o sensible. Puedes retirar tu aceptación de contacto cuando quieras.</p>

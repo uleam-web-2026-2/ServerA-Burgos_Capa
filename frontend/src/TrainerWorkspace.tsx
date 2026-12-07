@@ -19,9 +19,10 @@ import {
 import { GymAssistant } from './GymAssistant'
 import { ExercisesPage } from './TrainerExercises'
 import { ProgressPage } from './TrainerProgress'
+import { TrainerTemplates } from './TrainerTemplates'
 import { ConfirmDialog, EmptyState, ErrorState, LoadingState, PageHeading, SkeletonCards, StatusPill } from './ui'
 
-export type TrainerSection = 'overview' | 'clients' | 'routines' | 'exercises' | 'progress' | 'assistant'
+export type TrainerSection = 'overview' | 'clients' | 'routines' | 'templates' | 'exercises' | 'progress' | 'assistant'
 
 interface TrainerWorkspaceProps {
   section: TrainerSection
@@ -64,6 +65,8 @@ export function TrainerWorkspace({
       )
     case 'exercises':
       return <ExercisesPage token={token} />
+    case 'templates':
+      return <TrainerTemplates token={token} liveRevision={liveRevision} />
     case 'progress':
       return <ProgressPage token={token} liveRevision={liveRevision} initialClientId={focusedClientId} />
     case 'assistant':

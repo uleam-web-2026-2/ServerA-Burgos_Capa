@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
-import { apiRequest, type EjercicioRutina, type OrdenPago, type Rutina, type SessionProfile, useApiData } from './api'
+import { apiRequest, type EjercicioRutina, type OrdenPago, type ResultadoEntrenamiento, type Rutina, type SessionProfile, useApiData } from './api'
 import { PaymentsPage } from './ClientPayments'
 import { GymAssistant } from './GymAssistant'
 import {
   CheckCircleIcon,
+  ChartIcon,
   ClipboardIcon,
   ClockIcon,
   DumbbellIcon,
@@ -17,7 +18,7 @@ import {
 } from './icons'
 import { ConfirmDialog, EmptyState, ErrorState, LoadingState, PageHeading, SkeletonCards, StatusPill } from './ui'
 
-export type ClientSection = 'overview' | 'routines' | 'payments' | 'assistant'
+export type ClientSection = 'overview' | 'routines' | 'progress' | 'payments' | 'assistant'
 
 const rpeDescriptions: Record<number, string> = {
   1: 'Muy suave',
@@ -48,6 +49,8 @@ export function ClientWorkspace({
   switch (section) {
     case 'routines':
       return <ClientRoutinesPage token={token} liveRevision={liveRevision} />
+    case 'progress':
+      return <ClientProgressPage token={token} liveRevision={liveRevision} />
     case 'payments':
       return <PaymentsPage token={token} liveRevision={liveRevision} />
     case 'assistant':
@@ -588,5 +591,55 @@ function RestTimer({ defaultSeconds, autoStartSignal }: { defaultSeconds: number
         </button>
       </div>
     </div>
+  )
+}
+
+function ClientProgressPage({ token, liveRevision }: { token: string; liveRevision: number }) {
+  const progress = useApiData<ResultadoEntrenamiento[]>('/mi/progreso', token, liveRevision)
+
+  return (
+    <>
+      <PageHeading
+        eyebrow="TU HISTORIAL"
+        title="Progreso"
+        description="Revisa tus sesiones y las observaciones que te deja tu entrenador."
+      />
+      <section className="panel">
+        <div className="panel-heading">
+          <div><span className="eyebrow">ENTRENAMIENTOS</span><h2>Historial de sesiones</h2></div>
+          <button type="button" className="button button-dark" onClick={() => progress.reload()} disabled={progress.loading}>
+            <ChartIcon size={15} /> Actualizar
+          </button>
+        </div>
+        {progress.loading && <LoadingState label="Cargando tu progreso…" />}
+        {progress.error && <ErrorState error={progress.error} onRetry={() => progress.reload()} />}
+        {!progress.loading && !progress.error && progress.data?.length === 0 && (
+          <EmptyState title="Aún no tienes registros" description="Cuando registres una sesión, aparecerá aquí junto con los comentarios de tu entrenador." />
+        )}
+        <div className="report-grid">
+          {progress.data?.map((result) => (
+            <article className="report-client-block" key={result.id}>
+              <div className="report-row">
+                <div>
+                  <strong>{result.created_at ? new Date(result.created_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'Sesión registrada'}</strong>
+                  <small>Ejercicio #{result.rutina_ejercicio_id} · {result.series_completadas} series × {result.repeticiones} reps · {result.peso_kg} kg · RPE {result.rpe}/10</small>
+                </div>
+              </div>
+              {result.notas && <p className="muted-copy">{result.notas}</p>}
+              {result.comentarios && result.comentarios.length > 0 && (
+                <div className="report-subroutines" aria-label="Comentarios del entrenador">
+                  {result.comentarios.map((comment) => (
+                    <p className="report-subroutine-row" key={comment.id}>
+                      <span><strong>{comment.entrenador?.nombre ?? 'Entrenador'}:</strong> {comment.texto}</span>
+                      {comment.created_at && <small>{new Date(comment.created_at).toLocaleDateString()}</small>}
+                    </p>
+                  ))}
+                </div>
+              )}
+            </article>
+          ))}
+        </div>
+      </section>
+    </>
   )
 }
