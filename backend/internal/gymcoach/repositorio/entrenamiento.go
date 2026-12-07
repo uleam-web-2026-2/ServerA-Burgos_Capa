@@ -76,6 +76,40 @@ func (r *Entrenamiento) AsignarEjercicioRutina(ctx context.Context, asignacion *
 	return r.DB.WithContext(ctx).Create(asignacion).Error
 }
 
+func (r *Entrenamiento) AsignarEjercicioRutinaAutonoma(ctx context.Context, actor dominio.Actor, asignacion *dominio.RutinaEjercicio) error {
+	if !actorValido(actor, dominio.RolCliente) {
+		return dominio.ErrPermisoDenegado
+	}
+	return r.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var cliente dominio.Cliente
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id = ? AND modalidad_entrenamiento = ?", actor.ClienteID, dominio.ModalidadAutonoma).
+			First(&cliente).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return dominio.ErrRutinaNoEncontrada
+		}
+		if err != nil {
+			return err
+		}
+		var rutina dominio.Rutina
+		err = tx.Where("id = ? AND cliente_id = ?", asignacion.RutinaID, actor.ClienteID).
+			First(&rutina).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return dominio.ErrRutinaNoEncontrada
+		}
+		if err != nil {
+			return err
+		}
+		if asignacion.Dia > rutina.DiasSemana {
+			return dominio.ErrDiaRutinaInvalido
+		}
+		if rutina.Estado != "pendiente" {
+			return dominio.ErrRutinaNoEditable
+		}
+		return tx.Create(asignacion).Error
+	})
+}
+
 func (r *Entrenamiento) ExisteRutinaDeCliente(ctx context.Context, rutinaID, clienteID uint) (bool, error) {
 	var rutina dominio.Rutina
 	err := r.DB.WithContext(ctx).Where("id = ? AND cliente_id = ?", rutinaID, clienteID).
@@ -115,8 +149,8 @@ func (r *Entrenamiento) CrearComentarioEntrenador(ctx context.Context, actor dom
 	err := r.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var resultado dominio.ResultadoEntrenamiento
 		err := tx.Joins("JOIN clientes ON clientes.id = resultados_entrenamiento.cliente_id").
-			Where("resultados_entrenamiento.id = ? AND resultados_entrenamiento.cliente_id = ? AND clientes.entrenador_id = ? AND clientes.deleted_at IS NULL",
-				resultadoID, clienteID, actor.EntrenadorID).
+			Where("resultados_entrenamiento.id = ? AND resultados_entrenamiento.cliente_id = ? AND clientes.entrenador_id = ? AND clientes.modalidad_entrenamiento = ? AND clientes.deleted_at IS NULL",
+				resultadoID, clienteID, actor.EntrenadorID, dominio.ModalidadGuiada).
 			First(&resultado).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return dominio.ErrResultadoNoEncontrado

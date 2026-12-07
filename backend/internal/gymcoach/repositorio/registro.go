@@ -68,6 +68,7 @@ func (r *Registro) RegistrarClienteYUsuario(ctx context.Context, cliente *domini
 		}
 
 		cliente.EntrenadorID = entrenador.ID
+		cliente.ModalidadEntrenamiento = dominio.ModalidadAutonoma
 		if err := tx.Create(cliente).Error; err != nil {
 			if strings.Contains(strings.ToLower(err.Error()), "unique") {
 				return dominio.ErrUsuarioDuplicado

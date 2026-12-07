@@ -27,13 +27,16 @@ type Manejador struct {
 	ServicioPlantillas    *aplicacion.ServicioPlantillas
 	ServicioRegistro      *aplicacion.ServicioRegistro
 	ServicioBienestar     *aplicacion.ServicioBienestar
+	ServicioPropuestas    *aplicacion.ServicioPropuestasRutina
 	ServicioPagos         *aplicacion.ServicioPagos
 	ServicioReportes      *aplicacion.ServicioReportes
 	BuscadorAlimentos     nutricion.Buscador
+	ProveedorIA           string
 	LimitarRegistro       func(http.Handler) http.Handler
 	LimitarEmbudo         func(http.Handler) http.Handler
 	LimitarPagos          func(http.Handler) http.Handler
 	LimitarAlimentos      func(http.Handler) http.Handler
+	LimitarPropuestasIA   func(http.Handler) http.Handler
 }
 
 const maximoJSONBytes int64 = 1 << 20
@@ -75,6 +78,8 @@ func (m *Manejador) Rutas(r chi.Router, tokens *sesion.Tokens) {
 	soloEntrenador.Get("/clientes", m.listarClientes)
 	soloEntrenador.Post("/clientes", m.crearCliente)
 	soloEntrenador.Post("/rutinas", m.crearRutina)
+	postLimitado(soloEntrenador, "/clientes/{id}/rutinas/propuestas", m.proponerRutinaEntrenador, m.LimitarPropuestasIA)
+	postLimitado(soloEntrenador, "/clientes/{id}/rutinas/propuestas/aplicar", m.aplicarPropuestaEntrenador, m.LimitarPropuestasIA)
 	soloEntrenador.Put("/rutinas/{id}", m.actualizarRutina)
 	soloEntrenador.Delete("/rutinas/{id}", m.borrarRutina)
 	soloEntrenador.Post("/ejercicios", m.crearEjercicio)
@@ -91,6 +96,11 @@ func (m *Manejador) Rutas(r chi.Router, tokens *sesion.Tokens) {
 	// Nivel 3 · Solo clientes: el cambio de estado es de quien sigue la rutina.
 	soloCliente := conSesion.With(sesion.SoloRol(sesion.RolCliente))
 	soloCliente.Get("/mi/progreso", m.verMiProgreso)
+	soloCliente.Get("/entrenadores/disponibles", m.listarEntrenadoresDisponibles)
+	soloCliente.Post("/mis/rutinas", m.crearRutinaAutonoma)
+	soloCliente.Post("/mis/rutinas/{id}/ejercicios", m.asignarEjercicioRutinaAutonoma)
+	postLimitado(soloCliente, "/mis/rutinas/propuestas", m.proponerRutinaAutonoma, m.LimitarPropuestasIA)
+	postLimitado(soloCliente, "/mis/rutinas/propuestas/aplicar", m.aplicarPropuestaAutonoma, m.LimitarPropuestasIA)
 	soloCliente.Get("/mi/perfil-bienestar", m.verMiPerfilBienestar)
 	soloCliente.Put("/mi/perfil-bienestar", m.guardarMiPerfilBienestar)
 	soloCliente.Get("/mi/mediciones", m.listarMisMediciones)
@@ -146,7 +156,9 @@ func rutinaVisiblePara(rutina aplicacion.RutinaSalida, identidad sesion.Sesion) 
 	case sesion.RolCliente:
 		return identidad.ClienteID != 0 && rutina.ClienteID == identidad.ClienteID
 	case sesion.RolEntrenador:
-		return identidad.EntrenadorID != 0 && rutina.Cliente.EntrenadorID == identidad.EntrenadorID
+		return identidad.EntrenadorID != 0 &&
+			rutina.Cliente.ModalidadEntrenamiento == dominio.ModalidadGuiada &&
+			rutina.Cliente.EntrenadorID == identidad.EntrenadorID
 	default:
 		return false
 	}
@@ -282,6 +294,34 @@ func (m *Manejador) listarMisRutinas(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respuesta.Exito(w, http.StatusOK, rutinas)
+}
+
+func (m *Manejador) crearRutinaAutonoma(w http.ResponseWriter, r *http.Request) {
+	actor, ok := actorDePeticion(r)
+	if !ok || actor.Rol != sesion.RolCliente || actor.ClienteID == 0 {
+		respuesta.Error(w, http.StatusForbidden, "rol_no_permitido", "Solo un cliente puede crear una rutina autónoma")
+		return
+	}
+	if m.ServicioRutinas == nil {
+		respuesta.Error(w, http.StatusInternalServerError, "servicio_no_configurado", "No se pudo guardar la rutina")
+		return
+	}
+	var entrada aplicacion.RutinaAutonomaEntrada
+	if err := decodificar(w, r, &entrada); err != nil {
+		responderErrorJSON(w, err, "El cuerpo debe ser un único JSON válido con campos conocidos")
+		return
+	}
+	rutina, err := m.ServicioRutinas.CrearAutonoma(r.Context(), actor, entrada)
+	switch {
+	case errors.Is(err, aplicacion.ErrDatosRutinaAutonomaInvalidos):
+		respuesta.Error(w, http.StatusUnprocessableEntity, "rutina_invalida", "Revisa el título, descripción y días por semana")
+	case errors.Is(err, dominio.ErrPermisoDenegado):
+		respuesta.Error(w, http.StatusForbidden, "modo_no_autonomo", "Cambia a modo autónomo para crear tus rutinas")
+	case err != nil:
+		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo guardar la rutina")
+	default:
+		respuesta.Exito(w, http.StatusCreated, rutina)
+	}
 }
 
 func (m *Manejador) crearRutina(w http.ResponseWriter, r *http.Request) {
@@ -656,6 +696,44 @@ func (m *Manejador) asignarEjercicioRutina(w http.ResponseWriter, r *http.Reques
 	}
 	slog.Info("ejercicio_asignado", "usuario", identidad.Nombre, "rol", identidad.Rol, "rutina_id", rutinaID, "asignacion_id", asignacion.ID, "resultado", "creada")
 	respuesta.Exito(w, http.StatusCreated, asignacion)
+}
+
+func (m *Manejador) asignarEjercicioRutinaAutonoma(w http.ResponseWriter, r *http.Request) {
+	rutinaID, ok := idDeRuta(w, r)
+	if !ok {
+		return
+	}
+	actor, ok := actorDePeticion(r)
+	if !ok || actor.Rol != sesion.RolCliente || actor.ClienteID == 0 {
+		respuesta.Error(w, http.StatusForbidden, "rol_no_permitido", "Solo un cliente puede planificar una rutina autónoma")
+		return
+	}
+	if m.ServicioEntrenamiento == nil {
+		respuesta.Error(w, http.StatusInternalServerError, "servicio_no_configurado", "La planificación no está disponible")
+		return
+	}
+	var entrada aplicacion.RutinaEjercicioEntrada
+	if err := decodificar(w, r, &entrada); err != nil {
+		responderErrorJSON(w, err, "El cuerpo debe ser un único JSON válido con campos conocidos")
+		return
+	}
+	asignacion, err := m.ServicioEntrenamiento.AsignarEjercicioRutinaAutonoma(r.Context(), actor, rutinaID, entrada)
+	switch {
+	case errors.Is(err, dominio.ErrEjercicioInvalido):
+		respuesta.Error(w, http.StatusUnprocessableEntity, "ejercicio_invalido", "El ejercicio indicado no existe")
+	case errors.Is(err, dominio.ErrAsignacionInvalida):
+		respuesta.Error(w, http.StatusUnprocessableEntity, "asignacion_invalida", "Revisa los datos del ejercicio asignado")
+	case errors.Is(err, dominio.ErrDiaRutinaInvalido):
+		respuesta.Error(w, http.StatusUnprocessableEntity, "dia_invalido", "El día indicado excede la duración de la rutina")
+	case errors.Is(err, dominio.ErrRutinaNoEditable):
+		respuesta.Error(w, http.StatusConflict, "rutina_no_editable", "Solo puedes modificar una rutina pendiente")
+	case errors.Is(err, dominio.ErrRutinaNoEncontrada):
+		respuesta.Error(w, http.StatusNotFound, "rutina_no_encontrada", "Rutina no encontrada")
+	case err != nil:
+		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo asignar el ejercicio")
+	default:
+		respuesta.Exito(w, http.StatusCreated, asignacion)
+	}
 }
 
 func (m *Manejador) registrarResultado(w http.ResponseWriter, r *http.Request) {

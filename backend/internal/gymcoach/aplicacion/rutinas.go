@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/gymcoach/dominio"
 )
 
 var ErrEstadoInvalido = errors.New("estado no permitido")
+var ErrDatosRutinaAutonomaInvalidos = errors.New("datos de rutina autónoma inválidos")
 
 type TransicionProhibidaError struct {
 	De string
@@ -155,6 +157,10 @@ type repositorioRutinasPropias interface {
 	ActualizarEstadoPropia(context.Context, dominio.Actor, uint, string, string) (int64, error)
 }
 
+type repositorioRutinasAutonomas interface {
+	CrearRutinaAutonoma(context.Context, dominio.Actor, *dominio.Rutina) error
+}
+
 func (s *ServicioRutinas) ListarPropias(ctx context.Context, actor dominio.Actor, estado string) ([]RutinaSalida, error) {
 	if !actorValido(actor, dominio.RolEntrenador) && !actorValido(actor, dominio.RolCliente) {
 		return nil, dominio.ErrPermisoDenegado
@@ -193,6 +199,34 @@ func (s *ServicioRutinas) CrearPropia(ctx context.Context, actor dominio.Actor, 
 			ID:     rutina.ID,
 			Estado: rutina.Estado,
 		})
+	}
+	return RutinaSalidaDesdeDominio(rutina), nil
+}
+
+func (s *ServicioRutinas) CrearAutonoma(ctx context.Context, actor dominio.Actor, entrada RutinaAutonomaEntrada) (RutinaSalida, error) {
+	if !actorValido(actor, dominio.RolCliente) {
+		return RutinaSalida{}, dominio.ErrPermisoDenegado
+	}
+	entrada.Titulo = strings.TrimSpace(entrada.Titulo)
+	entrada.Descripcion = strings.TrimSpace(entrada.Descripcion)
+	if entrada.Titulo == "" || len([]rune(entrada.Titulo)) > 200 ||
+		entrada.Descripcion == "" || len([]rune(entrada.Descripcion)) > 1000 ||
+		entrada.DiasSemana < 1 || entrada.DiasSemana > 7 {
+		return RutinaSalida{}, ErrDatosRutinaAutonomaInvalidos
+	}
+	repo, ok := s.repositorio.(repositorioRutinasAutonomas)
+	if !ok {
+		return RutinaSalida{}, errors.New("el repositorio no admite rutinas autónomas")
+	}
+	rutina := dominio.Rutina{
+		Titulo:      entrada.Titulo,
+		Descripcion: entrada.Descripcion,
+		DiasSemana:  entrada.DiasSemana,
+		Estado:      "pendiente",
+		ClienteID:   actor.ClienteID,
+	}
+	if err := repo.CrearRutinaAutonoma(ctx, actor, &rutina); err != nil {
+		return RutinaSalida{}, err
 	}
 	return RutinaSalidaDesdeDominio(rutina), nil
 }

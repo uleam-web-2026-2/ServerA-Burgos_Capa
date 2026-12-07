@@ -30,6 +30,29 @@ export interface Rutina {
   cliente?: Cliente
 }
 
+export interface EjercicioPropuesto {
+  ejercicio_id: number
+  ejercicio_nombre: string
+  dia: number
+  series: number
+  repeticiones: number
+  rango_rpe: string
+  descanso_seg: number
+  notas?: string
+}
+
+export interface PropuestaRutina {
+  titulo: string
+  descripcion: string
+  dias_semana: number
+  ejercicios: EjercicioPropuesto[]
+}
+
+export interface RespuestaPropuestaRutina {
+  proveedor: string
+  propuesta: PropuestaRutina
+}
+
 export interface Ejercicio {
   id: number
   nombre: string
@@ -111,10 +134,17 @@ export interface ResultadoEntrenamiento {
 export interface PerfilBienestar {
   id?: number
   cliente_id?: number
+  modalidad_entrenamiento: 'guiado' | 'autonomo'
+  entrenador_id?: number
   estatura_cm: number
   objetivo: string
   compartir_entrenador: boolean
   consentimiento_compartir_en?: string
+}
+
+export interface EntrenadorDisponible {
+  id: number
+  nombre: string
 }
 
 export interface MedicionCorporal {

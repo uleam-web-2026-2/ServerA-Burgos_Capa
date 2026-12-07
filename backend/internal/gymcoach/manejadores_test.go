@@ -148,6 +148,48 @@ func TestListarMisRutinasRequiereUnClienteAutenticado(t *testing.T) {
 	}
 }
 
+func TestListaEntrenadoresDisponiblesSoloParaClientes(t *testing.T) {
+	casos := []struct {
+		rol        string
+		statusCode int
+	}{
+		{rol: sesion.RolCliente, statusCode: http.StatusInternalServerError},
+		{rol: sesion.RolEntrenador, statusCode: http.StatusForbidden},
+		{rol: "", statusCode: http.StatusUnauthorized},
+	}
+	for _, caso := range casos {
+		t.Run(caso.rol, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/entrenadores/disponibles", nil)
+			rec := httptest.NewRecorder()
+			enrutadorCon(caso.rol).ServeHTTP(rec, req)
+			if rec.Code != caso.statusCode {
+				t.Fatalf("se esperaba %d y llegó %d: %s", caso.statusCode, rec.Code, rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestCreacionDeRutinaAutonomaSoloPermiteCliente(t *testing.T) {
+	casos := []struct {
+		rol        string
+		statusCode int
+	}{
+		{rol: sesion.RolCliente, statusCode: http.StatusInternalServerError},
+		{rol: sesion.RolEntrenador, statusCode: http.StatusForbidden},
+		{rol: "", statusCode: http.StatusUnauthorized},
+	}
+	for _, caso := range casos {
+		t.Run(caso.rol, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/mis/rutinas", strings.NewReader(`{"titulo":"Plan","descripcion":"Personal","dias_semana":3}`))
+			rec := httptest.NewRecorder()
+			enrutadorCon(caso.rol).ServeHTTP(rec, req)
+			if rec.Code != caso.statusCode {
+				t.Fatalf("se esperaba %d y llegó %d: %s", caso.statusCode, rec.Code, rec.Body.String())
+			}
+		})
+	}
+}
+
 func TestTransicionesDeRutina(t *testing.T) {
 	casos := []struct {
 		de, a string

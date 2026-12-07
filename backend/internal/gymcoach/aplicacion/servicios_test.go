@@ -132,6 +132,11 @@ type repositorioEntrenamientoPrueba struct {
 	comentario       dominio.ComentarioEntrenamiento
 }
 
+func (r *repositorioEntrenamientoPrueba) AsignarEjercicioRutinaAutonoma(_ context.Context, _ dominio.Actor, asignacion *dominio.RutinaEjercicio) error {
+	asignacion.ID = 22
+	return nil
+}
+
 func (*repositorioEntrenamientoPrueba) ListarEjercicios(context.Context, string, string) ([]dominio.Ejercicio, error) {
 	return []dominio.Ejercicio{{Nombre: "Sentadilla"}}, nil
 }
@@ -210,6 +215,30 @@ func TestServicioEntrenamientoValidaRelaciones(t *testing.T) {
 	}
 	if res.ID != 33 || res.Sensacion != "bien" {
 		t.Fatalf("resultado inesperado: %+v", res)
+	}
+}
+
+func TestAsignarEjercicioRutinaAutonomaValidaEjercicioYCliente(t *testing.T) {
+	repo := &repositorioEntrenamientoPrueba{existeEjercicio: true}
+	servicio := NuevoServicioEntrenamiento(repo)
+	actor := dominio.Actor{UsuarioID: 2, Rol: dominio.RolCliente, ClienteID: 23}
+
+	asignacion, err := servicio.AsignarEjercicioRutinaAutonoma(context.Background(), actor, 17, RutinaEjercicioEntrada{
+		EjercicioID: 4, Dia: 2, Series: 3, Repeticiones: 10, RangoRPE: "6-8", DescansoSeg: 90,
+	})
+	if err != nil {
+		t.Fatalf("no se pudo asignar el ejercicio autónomo: %v", err)
+	}
+	if asignacion.ID != 22 || asignacion.RutinaID != 17 || asignacion.EjercicioID != 4 ||
+		asignacion.Dia != 2 || asignacion.RangoRPE != "6-8" {
+		t.Fatalf("asignación incorrecta: %+v", asignacion)
+	}
+
+	_, err = servicio.AsignarEjercicioRutinaAutonoma(context.Background(), actor, 17, RutinaEjercicioEntrada{
+		EjercicioID: 4, Dia: 2,
+	})
+	if !errors.Is(err, dominio.ErrAsignacionInvalida) {
+		t.Fatalf("se esperaba rechazar una asignación incompleta: %v", err)
 	}
 }
 

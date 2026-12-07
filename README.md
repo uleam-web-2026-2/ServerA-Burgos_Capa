@@ -79,11 +79,14 @@ o `ok` y `error` cuando la operación falla. El contrato HTTP está en
 
 ### Clientes
 
+- Eligen entre entrenamiento autónomo y guiado; en el modo guiado seleccionan explícitamente a su entrenador.
 - Consultan solo las rutinas asignadas a su perfil.
 - Cambian el estado de una rutina siguiendo las transiciones permitidas.
 - Registran resultados: series, repeticiones, peso, RPE, sensación y notas.
 - Registran estatura, objetivo y mediciones corporales; los datos de grasa corporal y masa muscular se guardan como mediciones declaradas, no se infieren del peso.
 - Pueden retirar el consentimiento de compartir perfil y mediciones con su entrenador; el diario de alimentos no se comparte.
+- En modo autónomo, su perfil y progreso no aparecen en las listas ni informes de entrenadores.
+- En modo autónomo, crean sus propias rutinas y agregan ejercicios del catálogo mientras sigan pendientes.
 - Registran alimentos manualmente o consultan productos por código de barras en Open Food Facts; pueden revisar y corregir los nutrientes antes de guardar la porción.
 - Cronometran sesiones completas y consultan duración y calorías estimadas. La estimación usa un valor MET de entrenamiento de fuerza y el peso registrado más reciente; no es una medición clínica.
 - Consultan y cancelan sus órdenes pendientes de pago.
@@ -91,6 +94,8 @@ o `ok` y `error` cuando la operación falla. El contrato HTTP está en
 Las rutinas recorren la máquina de estados `pendiente → en_progreso → completada`. El cliente inicia y completa su rutina. No se permite completar
 una rutina que nunca empezó ni retroceder su estado; un entrenador crea otra
 rutina si hace falta un plan nuevo.
+
+Las cuentas de cliente existentes conservan como guiada su relación previa con el entrenador. Las nuevas cuentas de cliente comienzan en modo autónomo y privado hasta que el cliente elija un entrenador.
 
 El registro web permite crear cuentas de **cliente** y **entrenador**. El login
 usa el nombre de usuario y contraseña, no el correo como nombre de usuario.
@@ -107,11 +112,17 @@ principales:
 | `GET /salud`                        | Comprueba que el proceso HTTP responde; no garantiza que PostgreSQL o Redis estén listos. |
 | `POST /registro`                    | Registro público de una cuenta de cliente.                                                |
 | `POST /login`                       | Inicio de sesión con `usuario` y `clave`; devuelve un JWT.                            |
-| `GET /mis/rutinas`                  | Rutinas asociadas al cliente autenticado.                                                  |
+| `GET/POST /mis/rutinas`             | Consulta rutinas o crea una rutina propia en modo autónomo.                                |
+| `POST /mis/rutinas/propuestas`      | Genera un borrador de rutina autónoma con IA; no se guarda hasta que el cliente lo acepte. |
+| `POST /mis/rutinas/propuestas/aplicar` | Valida y crea atómicamente la propuesta aceptada por el cliente.                        |
+| `POST /mis/rutinas/{id}/ejercicios` | Agrega un ejercicio a una rutina propia autónoma pendiente.                                |
+| `POST /clientes/{id}/rutinas/propuestas` | Genera un borrador para un cliente guiado del entrenador autenticado.                 |
+| `POST /clientes/{id}/rutinas/propuestas/aplicar` | Aprueba y asigna la propuesta al cliente guiado, validando propiedad y catálogo. |
+| `GET /entrenadores/disponibles`     | Nombres de entrenadores para que el cliente elija el modo guiado.                          |
 | `/clientes`, `/rutinas`           | Gestión de clientes y rutinas, según rol y propiedad.                                    |
 | `/ejercicios`, `/ejercicios/wger` | Catálogo local y búsqueda externa de ejercicios.                                         |
 | `/rutinas/{id}/resultados`          | Registro de entrenamiento por el cliente dueño.                                           |
-| `GET/PUT /mi/perfil-bienestar`      | Consulta y actualización del objetivo, estatura y permiso de compartir mediciones.        |
+| `GET/PUT /mi/perfil-bienestar`      | Consulta y actualización de modalidad, entrenador elegido, objetivo, estatura y consentimiento. |
 | `GET/POST /mi/mediciones`           | Historial de peso y mediciones corporales declaradas por el cliente.                     |
 | `GET/POST /mi/alimentacion`         | Historial privado de alimentos y sus nutrientes por porción.                             |
 | `GET /alimentos/open-food-facts`    | Busca un producto por código de barras; limitada a 10 consultas por usuario y minuto.     |

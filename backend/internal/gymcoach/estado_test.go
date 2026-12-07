@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/gymcoach/aplicacion"
+	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/gymcoach/dominio"
 	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/sesion"
 )
 
@@ -128,7 +129,9 @@ func TestLecturasDeCatalogoYPlanificacionAceptanAmbosRoles(t *testing.T) {
 func TestRutinaVisibleSoloParaSuClienteOEntrenador(t *testing.T) {
 	rutina := aplicacion.RutinaSalida{
 		ClienteID: 21,
-		Cliente:   &aplicacion.ClienteSalida{ID: 21, EntrenadorID: 8},
+		Cliente: &aplicacion.ClienteSalida{
+			ID: 21, EntrenadorID: 8, ModalidadEntrenamiento: dominio.ModalidadGuiada,
+		},
 	}
 	casos := []struct {
 		nombre string

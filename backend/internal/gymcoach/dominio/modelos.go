@@ -26,13 +26,19 @@ func (Entrenador) TableName() string {
 
 type Cliente struct {
 	BaseModel
-	Nombre       string     `json:"nombre" gorm:"not null"`
-	Correo       string     `json:"correo" gorm:"uniqueIndex;not null"`
-	Objetivo     string     `json:"objetivo" gorm:"not null"`
-	EntrenadorID uint       `json:"entrenador_id" gorm:"not null"`
-	Entrenador   Entrenador `json:"entrenador,omitempty" gorm:"foreignKey:EntrenadorID"`
-	Rutinas      []Rutina   `json:"rutinas,omitempty" gorm:"foreignKey:ClienteID"`
+	Nombre                 string     `json:"nombre" gorm:"not null"`
+	Correo                 string     `json:"correo" gorm:"uniqueIndex;not null"`
+	Objetivo               string     `json:"objetivo" gorm:"not null"`
+	ModalidadEntrenamiento string     `json:"modalidad_entrenamiento" gorm:"not null;default:guiado;check:modalidad_entrenamiento IN ('guiado', 'autonomo')"`
+	EntrenadorID           uint       `json:"entrenador_id" gorm:"not null"`
+	Entrenador             Entrenador `json:"entrenador,omitempty" gorm:"foreignKey:EntrenadorID"`
+	Rutinas                []Rutina   `json:"rutinas,omitempty" gorm:"foreignKey:ClienteID"`
 }
+
+const (
+	ModalidadGuiada   = "guiado"
+	ModalidadAutonoma = "autonomo"
+)
 
 type Rutina struct {
 	BaseModel
@@ -117,12 +123,15 @@ type ResultadoEntrenamiento struct {
 
 type PerfilBienestar struct {
 	BaseModel
-	ClienteID                 uint       `json:"cliente_id" gorm:"not null;uniqueIndex"`
-	Cliente                   Cliente    `json:"-" gorm:"foreignKey:ClienteID"`
-	EstaturaCm                float64    `json:"estatura_cm" gorm:"not null;check:estatura_cm > 0 AND estatura_cm <= 250"`
-	Objetivo                  string     `json:"objetivo" gorm:"not null;size:300"`
-	CompartirEntrenador       bool       `json:"compartir_entrenador" gorm:"not null;default:false"`
-	ConsentimientoCompartirEn *time.Time `json:"consentimiento_compartir_en,omitempty"`
+	ClienteID                 uint        `json:"cliente_id" gorm:"not null;uniqueIndex"`
+	Cliente                   Cliente     `json:"-" gorm:"foreignKey:ClienteID"`
+	ModalidadEntrenamiento    string      `json:"modalidad_entrenamiento" gorm:"not null;default:guiado;check:modalidad_entrenamiento IN ('guiado', 'autonomo')"`
+	EntrenadorID              *uint       `json:"entrenador_id,omitempty"`
+	Entrenador                *Entrenador `json:"-" gorm:"foreignKey:EntrenadorID"`
+	EstaturaCm                float64     `json:"estatura_cm" gorm:"not null;check:estatura_cm > 0 AND estatura_cm <= 250"`
+	Objetivo                  string      `json:"objetivo" gorm:"not null;size:300"`
+	CompartirEntrenador       bool        `json:"compartir_entrenador" gorm:"not null;default:false"`
+	ConsentimientoCompartirEn *time.Time  `json:"consentimiento_compartir_en,omitempty"`
 }
 
 type MedicionCorporal struct {

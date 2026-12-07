@@ -24,7 +24,7 @@ func (r *Reportes) ContarRutinasPorEstado(ctx context.Context, entrenadorID uint
 		Table("rutinas").
 		Select("rutinas.estado AS estado, COUNT(*) AS cantidad").
 		Joins("JOIN clientes ON clientes.id = rutinas.cliente_id AND clientes.deleted_at IS NULL").
-		Where("rutinas.deleted_at IS NULL AND clientes.entrenador_id = ?", entrenadorID).
+		Where("rutinas.deleted_at IS NULL AND clientes.entrenador_id = ? AND clientes.modalidad_entrenamiento = ?", entrenadorID, dominio.ModalidadGuiada).
 		Group("rutinas.estado").
 		Order("rutinas.estado ASC").
 		Scan(&filas).Error
@@ -54,7 +54,7 @@ func (r *Reportes) ResumirProgresoClientes(ctx context.Context, entrenadorID uin
 	var clientes []dominio.Cliente
 	if err := r.DB.WithContext(ctx).
 		Preload("Rutinas").
-		Where("entrenador_id = ?", entrenadorID).
+		Where("entrenador_id = ? AND modalidad_entrenamiento = ?", entrenadorID, dominio.ModalidadGuiada).
 		Order("id ASC").
 		Find(&clientes).Error; err != nil {
 		return nil, err
@@ -71,7 +71,7 @@ func (r *Reportes) ResumirProgresoClientes(ctx context.Context, entrenadorID uin
 		Table("resultados_entrenamiento").
 		Select("resultados_entrenamiento.cliente_id AS cliente_id, COUNT(*) AS total_resultados, COALESCE(AVG(peso_kg), 0) AS peso_promedio_kg, COALESCE(AVG(rpe), 0) AS rpe_promedio").
 		Joins("JOIN clientes ON clientes.id = resultados_entrenamiento.cliente_id AND clientes.deleted_at IS NULL").
-		Where("resultados_entrenamiento.deleted_at IS NULL AND clientes.entrenador_id = ?", entrenadorID).
+		Where("resultados_entrenamiento.deleted_at IS NULL AND clientes.entrenador_id = ? AND clientes.modalidad_entrenamiento = ?", entrenadorID, dominio.ModalidadGuiada).
 		Group("resultados_entrenamiento.cliente_id").
 		Scan(&agregados).Error; err != nil {
 		return nil, err

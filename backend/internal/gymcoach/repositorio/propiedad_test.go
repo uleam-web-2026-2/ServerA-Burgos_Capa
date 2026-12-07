@@ -33,7 +33,7 @@ func TestRutinasDelActorFiltraPorCuentaVinculada(t *testing.T) {
 			actor:  dominio.Actor{UsuarioID: 42, Rol: dominio.RolEntrenador, EntrenadorID: 7},
 			fragmentosSQL: []string{
 				`rutinas.cliente_id IN (SELECT`,
-				`"clientes" WHERE entrenador_id = $1`,
+				`entrenador_id = $1 AND modalidad_entrenamiento = $2`,
 			},
 		},
 		{
@@ -62,8 +62,13 @@ func TestRutinasDelActorFiltraPorCuentaVinculada(t *testing.T) {
 			if caso.actor.Rol == dominio.RolCliente {
 				esperado = caso.actor.ClienteID
 			}
-			if len(resultado.Statement.Vars) != 1 || resultado.Statement.Vars[0] != esperado {
-				t.Errorf("la consulta debe recibir el ID del perfil autenticado como parámetro; SQL=%s vars=%v", consulta, resultado.Statement.Vars)
+			if caso.actor.Rol == dominio.RolEntrenador {
+				if len(resultado.Statement.Vars) != 2 || resultado.Statement.Vars[0] != esperado ||
+					resultado.Statement.Vars[1] != dominio.ModalidadGuiada {
+					t.Errorf("la consulta debe filtrar por entrenador y modalidad guiada; SQL=%s vars=%v", consulta, resultado.Statement.Vars)
+				}
+			} else if len(resultado.Statement.Vars) != 1 || resultado.Statement.Vars[0] != esperado {
+				t.Errorf("la consulta debe filtrar por el perfil autenticado; SQL=%s vars=%v", consulta, resultado.Statement.Vars)
 			}
 		})
 	}

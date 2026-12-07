@@ -16,11 +16,12 @@ type ClienteActualizacion struct {
 }
 
 type ClienteSalida struct {
-	ID           uint   `json:"id"`
-	Nombre       string `json:"nombre"`
-	Correo       string `json:"correo"`
-	Objetivo     string `json:"objetivo"`
-	EntrenadorID uint   `json:"entrenador_id"`
+	ID                     uint   `json:"id"`
+	Nombre                 string `json:"nombre"`
+	Correo                 string `json:"correo"`
+	Objetivo               string `json:"objetivo"`
+	ModalidadEntrenamiento string `json:"modalidad_entrenamiento"`
+	EntrenadorID           uint   `json:"entrenador_id"`
 }
 
 type EntrenadorSalida struct {
@@ -46,11 +47,12 @@ type ClienteListaSalida struct {
 
 func ClienteSalidaDesdeDominio(cliente dominio.Cliente) ClienteSalida {
 	return ClienteSalida{
-		ID:           cliente.ID,
-		Nombre:       cliente.Nombre,
-		Correo:       cliente.Correo,
-		Objetivo:     cliente.Objetivo,
-		EntrenadorID: cliente.EntrenadorID,
+		ID:                     cliente.ID,
+		Nombre:                 cliente.Nombre,
+		Correo:                 cliente.Correo,
+		Objetivo:               cliente.Objetivo,
+		ModalidadEntrenamiento: cliente.ModalidadEntrenamiento,
+		EntrenadorID:           cliente.EntrenadorID,
 	}
 }
 
@@ -81,10 +83,11 @@ func ClienteListaSalidaDesdeDominio(cliente dominio.Cliente) ClienteListaSalida 
 
 func (c ClienteEntrada) AModelo() dominio.Cliente {
 	return dominio.Cliente{
-		Nombre:       c.Nombre,
-		Correo:       c.Correo,
-		Objetivo:     c.Objetivo,
-		EntrenadorID: c.EntrenadorID,
+		Nombre:                 c.Nombre,
+		Correo:                 c.Correo,
+		Objetivo:               c.Objetivo,
+		ModalidadEntrenamiento: dominio.ModalidadGuiada,
+		EntrenadorID:           c.EntrenadorID,
 	}
 }
 
@@ -93,6 +96,12 @@ type RutinaEntrada struct {
 	Descripcion string `json:"descripcion"`
 	DiasSemana  int    `json:"dias_semana"`
 	ClienteID   uint   `json:"cliente_id"`
+}
+
+type RutinaAutonomaEntrada struct {
+	Titulo      string `json:"titulo"`
+	Descripcion string `json:"descripcion"`
+	DiasSemana  int    `json:"dias_semana"`
 }
 
 type RutinaActualizacion struct {

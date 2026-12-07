@@ -6,6 +6,7 @@ import (
 
 	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/gymcoach/dominio"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type Rutinas struct {
@@ -17,7 +18,8 @@ func (r *Rutinas) ListarRutinas(ctx context.Context, estado string, entrenadorID
 	query := r.DB.WithContext(ctx).Preload("Cliente").Order("id ASC")
 	if entrenadorID != 0 {
 		query = query.Where("cliente_id IN (?)",
-			r.DB.WithContext(ctx).Table("clientes").Select("id").Where("entrenador_id = ?", entrenadorID))
+			r.DB.WithContext(ctx).Table("clientes").Select("id").
+				Where("entrenador_id = ? AND modalidad_entrenamiento = ?", entrenadorID, dominio.ModalidadGuiada))
 	}
 	if estado != "" {
 		query = query.Where("estado = ?", estado)
@@ -118,6 +120,87 @@ func (r *Rutinas) CrearRutinaPropia(ctx context.Context, actor dominio.Actor, ru
 	return r.DB.WithContext(ctx).Create(rutina).Error
 }
 
+func (r *Rutinas) AplicarPropuestaRutina(ctx context.Context, actor dominio.Actor, clienteID uint, rutina *dominio.Rutina, asignaciones []dominio.RutinaEjercicio) error {
+	if clienteID == 0 || (!actorValido(actor, dominio.RolEntrenador) && !actorValido(actor, dominio.RolCliente)) {
+		return dominio.ErrPermisoDenegado
+	}
+	if actor.Rol == dominio.RolCliente && actor.ClienteID != clienteID {
+		return dominio.ErrPermisoDenegado
+	}
+	return r.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var cliente dominio.Cliente
+		consultaCliente := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", clienteID)
+		switch actor.Rol {
+		case dominio.RolCliente:
+			consultaCliente = consultaCliente.Where("modalidad_entrenamiento = ?", dominio.ModalidadAutonoma)
+		case dominio.RolEntrenador:
+			consultaCliente = consultaCliente.Where(
+				"entrenador_id = ? AND modalidad_entrenamiento = ?",
+				actor.EntrenadorID, dominio.ModalidadGuiada,
+			)
+		default:
+			return dominio.ErrPermisoDenegado
+		}
+		err := consultaCliente.First(&cliente).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return dominio.ErrPermisoDenegado
+		}
+		if err != nil {
+			return err
+		}
+
+		idsUnicos := make(map[uint]struct{}, len(asignaciones))
+		for i := range asignaciones {
+			idsUnicos[asignaciones[i].EjercicioID] = struct{}{}
+		}
+		ids := make([]uint, 0, len(idsUnicos))
+		for id := range idsUnicos {
+			ids = append(ids, id)
+		}
+		var cantidad int64
+		if err := tx.Model(&dominio.Ejercicio{}).Where("id IN ?", ids).Count(&cantidad).Error; err != nil {
+			return err
+		}
+		if cantidad != int64(len(ids)) {
+			return dominio.ErrEjercicioInvalido
+		}
+
+		rutina.ClienteID = cliente.ID
+		if err := tx.Create(rutina).Error; err != nil {
+			return err
+		}
+		for i := range asignaciones {
+			asignaciones[i].RutinaID = rutina.ID
+			if err := tx.Omit("Ejercicio").Create(&asignaciones[i]).Error; err != nil {
+				return err
+			}
+		}
+		return tx.Preload("Cliente").First(rutina, rutina.ID).Error
+	})
+}
+
+func (r *Rutinas) CrearRutinaAutonoma(ctx context.Context, actor dominio.Actor, rutina *dominio.Rutina) error {
+	if !actorValido(actor, dominio.RolCliente) {
+		return dominio.ErrPermisoDenegado
+	}
+	if rutina.ClienteID != actor.ClienteID {
+		return dominio.ErrPermisoDenegado
+	}
+	return r.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var cliente dominio.Cliente
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id = ? AND modalidad_entrenamiento = ?", actor.ClienteID, dominio.ModalidadAutonoma).
+			First(&cliente).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return dominio.ErrPermisoDenegado
+		}
+		if err != nil {
+			return err
+		}
+		return tx.Create(rutina).Error
+	})
+}
+
 func (r *Rutinas) ObtenerRutinaPropia(ctx context.Context, actor dominio.Actor, id uint) (dominio.Rutina, error) {
 	if actor.UsuarioID == 0 ||
 		(actor.Rol == dominio.RolEntrenador && actor.EntrenadorID == 0) ||
@@ -146,7 +229,8 @@ func (r *Rutinas) ActualizarRutinaPropia(ctx context.Context, actor dominio.Acto
 
 	resultado := r.rutinasDelActor(ctx, actor).
 		Where("rutinas.id = ?", id).
-		Where("EXISTS (SELECT 1 FROM clientes WHERE clientes.id = ? AND clientes.entrenador_id = ? AND clientes.deleted_at IS NULL)", cambios.ClienteID, actor.EntrenadorID).
+		Where("EXISTS (SELECT 1 FROM clientes WHERE clientes.id = ? AND clientes.entrenador_id = ? AND clientes.modalidad_entrenamiento = ? AND clientes.deleted_at IS NULL)",
+			cambios.ClienteID, actor.EntrenadorID, dominio.ModalidadGuiada).
 		Updates(map[string]any{
 			"titulo":      cambios.Titulo,
 			"descripcion": cambios.Descripcion,
@@ -188,7 +272,7 @@ func (r *Rutinas) rutinasDelActor(ctx context.Context, actor dominio.Actor) *gor
 	case dominio.RolEntrenador:
 		clientes := r.DB.WithContext(ctx).Model(&dominio.Cliente{}).
 			Select("id").
-			Where("entrenador_id = ?", actor.EntrenadorID)
+			Where("entrenador_id = ? AND modalidad_entrenamiento = ?", actor.EntrenadorID, dominio.ModalidadGuiada)
 		return query.Where("rutinas.cliente_id IN (?)", clientes)
 	default:
 		return query.Where("1 = 0")
@@ -198,7 +282,7 @@ func (r *Rutinas) rutinasDelActor(ctx context.Context, actor dominio.Actor) *gor
 func (r *Rutinas) clienteDelEntrenador(ctx context.Context, entrenadorID, clienteID uint) error {
 	var cliente dominio.Cliente
 	err := r.DB.WithContext(ctx).
-		Where("id = ? AND entrenador_id = ?", clienteID, entrenadorID).
+		Where("id = ? AND entrenador_id = ? AND modalidad_entrenamiento = ?", clienteID, entrenadorID, dominio.ModalidadGuiada).
 		First(&cliente).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return dominio.ErrClienteInvalido

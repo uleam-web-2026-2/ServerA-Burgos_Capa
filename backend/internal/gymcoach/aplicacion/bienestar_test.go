@@ -25,6 +25,10 @@ func (r *repositorioBienestarPrueba) GuardarPerfil(_ context.Context, perfil dom
 	return perfil, nil
 }
 
+func (*repositorioBienestarPrueba) ListarEntrenadores(context.Context) ([]dominio.Entrenador, error) {
+	return []dominio.Entrenador{{BaseModel: dominio.BaseModel{ID: 8}, Nombre: "Entrenadora"}}, nil
+}
+
 func (*repositorioBienestarPrueba) ListarMediciones(context.Context, uint) ([]dominio.MedicionCorporal, error) {
 	return nil, nil
 }
@@ -63,7 +67,8 @@ func TestGuardarPerfilRegistraYRetiraConsentimiento(t *testing.T) {
 	actor := dominio.Actor{UsuarioID: 1, Rol: dominio.RolCliente, ClienteID: 23}
 
 	perfil, err := servicio.GuardarPerfilPropio(context.Background(), actor, PerfilBienestarEntrada{
-		EstaturaCm: 170, Objetivo: "  Mejorar fuerza  ", CompartirEntrenador: true,
+		EstaturaCm: 170, Objetivo: "  Mejorar fuerza  ",
+		ModalidadEntrenamiento: dominio.ModalidadGuiada, EntrenadorID: 8, CompartirEntrenador: true,
 	})
 	if err != nil {
 		t.Fatalf("no se pudo guardar el perfil: %v", err)
@@ -74,13 +79,54 @@ func TestGuardarPerfilRegistraYRetiraConsentimiento(t *testing.T) {
 	}
 
 	perfil, err = servicio.GuardarPerfilPropio(context.Background(), actor, PerfilBienestarEntrada{
-		EstaturaCm: 170, Objetivo: "Mejorar fuerza", CompartirEntrenador: false,
+		EstaturaCm: 170, Objetivo: "Mejorar fuerza",
+		ModalidadEntrenamiento: dominio.ModalidadGuiada, EntrenadorID: 8, CompartirEntrenador: false,
 	})
 	if err != nil {
 		t.Fatalf("no se pudo retirar el consentimiento: %v", err)
 	}
 	if perfil.CompartirEntrenador || perfil.ConsentimientoCompartirEn != nil {
 		t.Fatalf("el permiso retirado debe quedar sin fecha de consentimiento: %+v", perfil)
+	}
+}
+
+func TestGuardarPerfilRequiereEntrenadorSoloEnModoGuiado(t *testing.T) {
+	servicio := NuevoServicioBienestar(&repositorioBienestarPrueba{})
+	actor := dominio.Actor{UsuarioID: 1, Rol: dominio.RolCliente, ClienteID: 23}
+
+	_, err := servicio.GuardarPerfilPropio(context.Background(), actor, PerfilBienestarEntrada{
+		EstaturaCm: 170, Objetivo: "Mejorar fuerza", ModalidadEntrenamiento: dominio.ModalidadGuiada,
+	})
+	if !errors.Is(err, ErrDatosBienestarInvalidos) {
+		t.Fatalf("el modo guiado debe requerir un entrenador: %v", err)
+	}
+
+	_, err = servicio.GuardarPerfilPropio(context.Background(), actor, PerfilBienestarEntrada{
+		EstaturaCm: 170, Objetivo: "Mejorar fuerza", ModalidadEntrenamiento: dominio.ModalidadAutonoma,
+		CompartirEntrenador: true,
+	})
+	if !errors.Is(err, ErrDatosBienestarInvalidos) {
+		t.Fatalf("el modo autónomo no debe compartir datos con un entrenador: %v", err)
+	}
+
+	_, err = servicio.GuardarPerfilPropio(context.Background(), actor, PerfilBienestarEntrada{
+		EstaturaCm: 170, Objetivo: "Mejorar fuerza", ModalidadEntrenamiento: dominio.ModalidadAutonoma,
+	})
+	if err != nil {
+		t.Fatalf("el modo autónomo debe permitir guardar el perfil: %v", err)
+	}
+}
+
+func TestEntrenadoresDisponiblesDevuelveSoloNombreEIdentificador(t *testing.T) {
+	servicio := NuevoServicioBienestar(&repositorioBienestarPrueba{})
+	actor := dominio.Actor{UsuarioID: 1, Rol: dominio.RolCliente, ClienteID: 23}
+
+	entrenadores, err := servicio.EntrenadoresDisponibles(context.Background(), actor)
+	if err != nil {
+		t.Fatalf("no se pudo listar entrenadores: %v", err)
+	}
+	if len(entrenadores) != 1 || entrenadores[0].ID != 8 || entrenadores[0].Nombre != "Entrenadora" {
+		t.Fatalf("respuesta de entrenadores inesperada: %+v", entrenadores)
 	}
 }
 

@@ -2,6 +2,7 @@ package ia
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 )
@@ -38,6 +39,56 @@ type Modelo interface {
 type ModeloSimulado struct{}
 
 func (ModeloSimulado) Interpretar(ctx context.Context, texto string) (string, error) {
+	var planSolicitud struct {
+		Modo       string `json:"modo"`
+		Objetivo   string `json:"objetivo"`
+		DiasSemana int    `json:"dias_semana"`
+		Candidatos []struct {
+			ID uint `json:"id"`
+		} `json:"candidatos"`
+	}
+	if json.Unmarshal([]byte(texto), &planSolicitud) == nil && planSolicitud.Modo == "rutina_estructurada" {
+		if len(planSolicitud.Candidatos) == 0 || planSolicitud.DiasSemana < 1 || planSolicitud.DiasSemana > 7 {
+			return "", ErrProveedorNoDisponible
+		}
+		type ejercicioSugerido struct {
+			EjercicioID  uint   `json:"ejercicio_id"`
+			Dia          int    `json:"dia"`
+			Series       int    `json:"series"`
+			Repeticiones int    `json:"repeticiones"`
+			RangoRPE     string `json:"rango_rpe"`
+			DescansoSeg  int    `json:"descanso_seg"`
+			Notas        string `json:"notas"`
+		}
+		type planSugerido struct {
+			Titulo      string              `json:"titulo"`
+			Descripcion string              `json:"descripcion"`
+			DiasSemana  int                 `json:"dias_semana"`
+			Ejercicios  []ejercicioSugerido `json:"ejercicios"`
+		}
+		plan := planSugerido{
+			Titulo: "Rutina sugerida",
+			Descripcion: "Propuesta general basada en el objetivo indicado: " +
+				strings.TrimSpace(planSolicitud.Objetivo),
+			DiasSemana: planSolicitud.DiasSemana,
+		}
+		for dia := 1; dia <= planSolicitud.DiasSemana; dia++ {
+			cantidad := len(planSolicitud.Candidatos)
+			if cantidad > 3 {
+				cantidad = 3
+			}
+			for indice := 0; indice < cantidad; indice++ {
+				candidato := planSolicitud.Candidatos[((dia-1)*3+indice)%len(planSolicitud.Candidatos)]
+				plan.Ejercicios = append(plan.Ejercicios, ejercicioSugerido{
+					EjercicioID: candidato.ID, Dia: dia, Series: 3, Repeticiones: 10,
+					RangoRPE: "6-8", DescansoSeg: 90,
+				})
+			}
+		}
+		resultado, err := json.Marshal(plan)
+		return string(resultado), err
+	}
+
 	consulta := strings.ToLower(strings.TrimSpace(texto))
 	rol := RolDe(ctx)
 	enfoque := "enfoque práctico para tu entrenamiento"

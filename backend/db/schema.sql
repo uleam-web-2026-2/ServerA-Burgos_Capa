@@ -18,6 +18,8 @@ CREATE TABLE clientes (
     nombre TEXT NOT NULL,
     correo TEXT NOT NULL,
     objetivo TEXT NOT NULL,
+    modalidad_entrenamiento TEXT NOT NULL DEFAULT 'guiado'
+        CHECK (modalidad_entrenamiento IN ('guiado', 'autonomo')),
     entrenador_id BIGINT NOT NULL REFERENCES entrenadores(id)
 );
 
@@ -142,6 +144,9 @@ CREATE TABLE perfiles_bienestar (
     updated_at TIMESTAMPTZ,
     deleted_at TIMESTAMPTZ,
     cliente_id BIGINT NOT NULL UNIQUE REFERENCES clientes(id),
+    modalidad_entrenamiento TEXT NOT NULL DEFAULT 'guiado'
+        CHECK (modalidad_entrenamiento IN ('guiado', 'autonomo')),
+    entrenador_id BIGINT REFERENCES entrenadores(id),
     estatura_cm DOUBLE PRECISION NOT NULL CHECK (estatura_cm > 0 AND estatura_cm <= 250),
     objetivo VARCHAR(300) NOT NULL,
     compartir_entrenador BOOLEAN NOT NULL DEFAULT FALSE,

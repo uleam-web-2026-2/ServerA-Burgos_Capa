@@ -19,22 +19,76 @@ func (r *Bienestar) ObtenerPerfil(ctx context.Context, clienteID uint) (dominio.
 	var perfil dominio.PerfilBienestar
 	err := r.DB.WithContext(ctx).Where("cliente_id = ?", clienteID).First(&perfil).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return dominio.PerfilBienestar{}, nil
+		var cliente dominio.Cliente
+		if err := r.DB.WithContext(ctx).First(&cliente, clienteID).Error; err != nil {
+			return dominio.PerfilBienestar{}, err
+		}
+		perfil.ClienteID = clienteID
+		perfil.ModalidadEntrenamiento = cliente.ModalidadEntrenamiento
+		if cliente.ModalidadEntrenamiento == dominio.ModalidadGuiada {
+			entrenadorID := cliente.EntrenadorID
+			perfil.EntrenadorID = &entrenadorID
+		}
+		return perfil, nil
 	}
-	return perfil, err
+	if err != nil {
+		return dominio.PerfilBienestar{}, err
+	}
+	var cliente dominio.Cliente
+	if err := r.DB.WithContext(ctx).First(&cliente, clienteID).Error; err != nil {
+		return dominio.PerfilBienestar{}, err
+	}
+	perfil.ModalidadEntrenamiento = cliente.ModalidadEntrenamiento
+	perfil.EntrenadorID = nil
+	if cliente.ModalidadEntrenamiento == dominio.ModalidadGuiada {
+		entrenadorID := cliente.EntrenadorID
+		perfil.EntrenadorID = &entrenadorID
+	}
+	return perfil, nil
 }
 
 func (r *Bienestar) GuardarPerfil(ctx context.Context, perfil dominio.PerfilBienestar) (dominio.PerfilBienestar, error) {
-	err := r.DB.WithContext(ctx).Clauses(clause.OnConflict{
-		Columns: []clause.Column{{Name: "cliente_id"}},
-		DoUpdates: clause.AssignmentColumns([]string{
-			"estatura_cm", "objetivo", "compartir_entrenador", "consentimiento_compartir_en", "updated_at",
-		}),
-	}).Create(&perfil).Error
+	err := r.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var cliente dominio.Cliente
+		if err := tx.First(&cliente, perfil.ClienteID).Error; err != nil {
+			return err
+		}
+		actualizaciones := map[string]any{
+			"modalidad_entrenamiento": perfil.ModalidadEntrenamiento,
+		}
+		if perfil.ModalidadEntrenamiento == dominio.ModalidadGuiada {
+			if perfil.EntrenadorID == nil {
+				return dominio.ErrEntrenadorInvalido
+			}
+			var entrenador dominio.Entrenador
+			if err := tx.First(&entrenador, *perfil.EntrenadorID).Error; errors.Is(err, gorm.ErrRecordNotFound) {
+				return dominio.ErrEntrenadorInvalido
+			} else if err != nil {
+				return err
+			}
+			actualizaciones["entrenador_id"] = *perfil.EntrenadorID
+		}
+		if err := tx.Model(&cliente).Updates(actualizaciones).Error; err != nil {
+			return err
+		}
+		return tx.Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "cliente_id"}},
+			DoUpdates: clause.AssignmentColumns([]string{
+				"modalidad_entrenamiento", "entrenador_id", "estatura_cm", "objetivo",
+				"compartir_entrenador", "consentimiento_compartir_en", "updated_at",
+			}),
+		}).Create(&perfil).Error
+	})
 	if err != nil {
 		return dominio.PerfilBienestar{}, err
 	}
 	return r.ObtenerPerfil(ctx, perfil.ClienteID)
+}
+
+func (r *Bienestar) ListarEntrenadores(ctx context.Context) ([]dominio.Entrenador, error) {
+	var entrenadores []dominio.Entrenador
+	err := r.DB.WithContext(ctx).Select("id", "nombre").Order("nombre ASC, id ASC").Find(&entrenadores).Error
+	return entrenadores, err
 }
 
 func (r *Bienestar) ListarMediciones(ctx context.Context, clienteID uint) ([]dominio.MedicionCorporal, error) {
@@ -101,7 +155,7 @@ func (r *Bienestar) RegistrarSesion(ctx context.Context, clienteID uint, sesion 
 func (r *Bienestar) BienestarCompartido(ctx context.Context, entrenadorID, clienteID uint) (aplicacion.DatosBienestarCompartidos, error) {
 	var cliente dominio.Cliente
 	err := r.DB.WithContext(ctx).
-		Where("id = ? AND entrenador_id = ?", clienteID, entrenadorID).
+		Where("id = ? AND entrenador_id = ? AND modalidad_entrenamiento = ?", clienteID, entrenadorID, dominio.ModalidadGuiada).
 		First(&cliente).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return aplicacion.DatosBienestarCompartidos{}, dominio.ErrPermisoDenegado

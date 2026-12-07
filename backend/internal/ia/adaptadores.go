@@ -18,7 +18,8 @@ Reglas estrictas:
 1. Responde siempre en español, de forma clara, práctica y estructurada (viñetas o pasos cortos con series, repeticiones, rango RPE y descanso en segundos cuando aplique).
 2. Limítate a temas de gimnasio, entrenamiento y nutrición deportiva general no clínica. Si la consulta trata de temas ajenos o diagnósticos médicos, lesiones clínicas o prescripción farmacológica, indica amablemente tu alcance y recomienda acudir a un profesional de la salud.
 3. No solicites ni repitas datos personales identificables (nombres, correos, teléfonos) ni antecedentes médicos sensibles.
-4. Prioriza la seguridad técnica, progresión gradual (sobrecarga progresiva) y control de fatiga.`
+4. Prioriza la seguridad técnica, progresión gradual (sobrecarga progresiva) y control de fatiga.
+5. Si el usuario solicita el modo "rutina_estructurada", devuelve únicamente el JSON solicitado y respeta estrictamente el catálogo y los rangos indicados.`
 
 type AdaptadorHTTP struct {
 	URL       string
@@ -81,6 +82,7 @@ func (a *AdaptadorHTTP) promptSistemaEfectivo(ctx context.Context) string {
 
 func (a *AdaptadorHTTP) Interpretar(ctx context.Context, texto string) (string, error) {
 	sistema := a.promptSistemaEfectivo(ctx)
+	rutinaEstructurada := esSolicitudRutinaEstructurada(texto)
 	var cuerpo any
 	if a.Proveedor == "gemini" {
 		payload := map[string]any{
@@ -92,6 +94,9 @@ func (a *AdaptadorHTTP) Interpretar(ctx context.Context, texto string) (string, 
 			payload["system_instruction"] = map[string]any{
 				"parts": []any{map[string]any{"text": sistema}},
 			}
+		}
+		if rutinaEstructurada {
+			payload["generationConfig"] = map[string]any{"responseMimeType": "application/json"}
 		}
 		cuerpo = payload
 	} else {
@@ -110,11 +115,15 @@ func (a *AdaptadorHTTP) Interpretar(ctx context.Context, texto string) (string, 
 		if sistema != "" {
 			temperatura = 0.35
 		}
-		cuerpo = map[string]any{
+		payload := map[string]any{
 			"model":       a.Modelo,
 			"messages":    mensajes,
 			"temperature": temperatura,
 		}
+		if rutinaEstructurada {
+			payload["response_format"] = map[string]string{"type": "json_object"}
+		}
+		cuerpo = payload
 	}
 	contenido, err := json.Marshal(cuerpo)
 	if err != nil {
@@ -186,4 +195,11 @@ func (a *AdaptadorHTTP) Interpretar(ctx context.Context, texto string) (string, 
 		return "", ErrProveedorNoDisponible
 	}
 	return salida.Choices[0].Message.Content, nil
+}
+
+func esSolicitudRutinaEstructurada(texto string) bool {
+	var entrada struct {
+		Modo string `json:"modo"`
+	}
+	return json.Unmarshal([]byte(texto), &entrada) == nil && entrada.Modo == "rutina_estructurada"
 }

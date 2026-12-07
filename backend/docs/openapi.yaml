@@ -30,6 +30,359 @@ paths:
                         type: string
         "400":
           description: Solicitud HTTP malformada antes de procesar la ruta.
+  /entrenadores/disponibles:
+    get:
+      operationId: listarEntrenadoresDisponibles
+      summary: Lista entrenadores para elegir el modo guiado
+      description: Solo devuelve identificador y nombre; disponible para clientes autenticados.
+      responses:
+        "200":
+          description: Entrenadores disponibles
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, datos]
+                properties:
+                  ok:
+                    type: boolean
+                    const: true
+                  datos:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, nombre]
+                      properties:
+                        id:
+                          type: integer
+                        nombre:
+                          type: string
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+  /mi/perfil-bienestar:
+    get:
+      operationId: verMiPerfilBienestar
+      summary: Consulta el modo de entrenamiento y perfil de bienestar propio
+      responses:
+        "200":
+          description: Perfil de bienestar propio
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaPerfilBienestar"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+    put:
+      operationId: guardarMiPerfilBienestar
+      summary: Actualiza la modalidad, entrenador elegido y consentimiento
+      description: El modo autónomo no comparte perfil ni mediciones con entrenadores.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ActualizacionPerfilBienestar"
+            example:
+              estatura_cm: 170
+              objetivo: Mejorar fuerza
+              modalidad_entrenamiento: guiado
+              entrenador_id: 1
+              compartir_entrenador: false
+      responses:
+        "200":
+          description: Perfil actualizado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaPerfilBienestar"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "400":
+          description: JSON inválido o campos desconocidos
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "422":
+          description: Estatura, objetivo, modalidad o entrenador inválidos
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /mis/rutinas:
+    get:
+      operationId: listarMisRutinas
+      summary: Lista las rutinas del cliente autenticado
+      responses:
+        "200":
+          description: Rutinas propias o asignadas al cliente
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaListaRutinas"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+    post:
+      operationId: crearRutinaAutonoma
+      summary: Crea una rutina propia en modo autónomo
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NuevaRutinaAutonoma"
+      responses:
+        "201":
+          description: Rutina autónoma creada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaRutina"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "422":
+          description: Datos de la rutina inválidos
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /mis/rutinas/propuestas:
+    post:
+      operationId: proponerRutinaAutonoma
+      summary: Genera un borrador de rutina para un cliente autónomo
+      description: No guarda ni asigna la propuesta. El cliente debe revisarla y enviarla explícitamente a la ruta de aplicación.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SolicitudPropuestaRutina"
+      responses:
+        "200":
+          description: Borrador estructurado y pendiente de aprobación
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaPropuestaRutina"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "400":
+          description: JSON inválido o campos desconocidos
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "422":
+          description: Objetivo, frecuencia o respuesta estructurada inválidos
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: El proveedor de IA devolvió una propuesta inválida
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: El proveedor de IA no está disponible
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /mis/rutinas/propuestas/aplicar:
+    post:
+      operationId: aplicarPropuestaRutinaAutonoma
+      summary: Valida y crea una propuesta revisada por el cliente
+      description: Revalida el catálogo y las prescripciones, y crea la rutina con sus ejercicios en una transacción.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PropuestaRutina"
+      responses:
+        "201":
+          description: Rutina autónoma creada desde la propuesta aprobada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaRutina"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "400":
+          description: JSON inválido o campos desconocidos
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "422":
+          description: Propuesta inválida o con ejercicios que ya no están en el catálogo
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /clientes/{id}/rutinas/propuestas:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    post:
+      operationId: proponerRutinaEntrenador
+      summary: Genera un borrador de rutina para un cliente guiado propio
+      description: No modifica rutinas ni asignaciones hasta que el entrenador confirme la aprobación.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SolicitudPropuestaRutina"
+      responses:
+        "200":
+          description: Borrador estructurado y pendiente de aprobación
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaPropuestaRutina"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "400":
+          description: JSON inválido o campos desconocidos
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Cliente no encontrado o no guiado por el entrenador autenticado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Objetivo, frecuencia o respuesta estructurada inválidos
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "502":
+          description: El proveedor de IA devolvió una propuesta inválida
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: El proveedor de IA no está disponible
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /clientes/{id}/rutinas/propuestas/aplicar:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    post:
+      operationId: aplicarPropuestaRutinaEntrenador
+      summary: Aprueba y asigna una propuesta de rutina a un cliente guiado
+      description: Solo el entrenador responsable puede aplicarla; se revalidan propiedad, modalidad, catálogo y prescripciones dentro de una transacción.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PropuestaRutina"
+      responses:
+        "201":
+          description: Rutina creada desde la propuesta aprobada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaRutina"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "400":
+          description: JSON inválido o campos desconocidos
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Cliente no encontrado o no guiado por el entrenador autenticado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Propuesta inválida o con ejercicios que ya no están en el catálogo
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          $ref: "#/components/responses/Error413"
+  /mis/rutinas/{id}/ejercicios:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    post:
+      operationId: asignarEjercicioRutinaAutonoma
+      summary: Agrega un ejercicio a una rutina autónoma propia pendiente
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NuevaAsignacionEjercicio"
+      responses:
+        "201":
+          description: Ejercicio agregado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaRutinaEjercicio"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          description: Rutina propia no encontrada o no autónoma
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: La rutina ya no está pendiente
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Asignación inválida o día fuera del plan
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /clientes:
     get:
       operationId: listarClientes
@@ -1175,6 +1528,66 @@ components:
     EstadoRutina:
       type: string
       enum: [pendiente, en_progreso, completada]
+    ActualizacionPerfilBienestar:
+      type: object
+      additionalProperties: false
+      required: [estatura_cm, objetivo, modalidad_entrenamiento, entrenador_id, compartir_entrenador]
+      properties:
+        estatura_cm:
+          type: number
+          minimum: 80
+          maximum: 250
+        objetivo:
+          type: string
+          minLength: 1
+          maxLength: 300
+        modalidad_entrenamiento:
+          type: string
+          enum: [guiado, autonomo]
+        entrenador_id:
+          type: integer
+          minimum: 0
+        compartir_entrenador:
+          type: boolean
+    NuevaRutinaAutonoma:
+      type: object
+      additionalProperties: false
+      required: [titulo, descripcion, dias_semana]
+      properties:
+        titulo:
+          type: string
+          minLength: 1
+          maxLength: 200
+        descripcion:
+          type: string
+          minLength: 1
+          maxLength: 1000
+        dias_semana:
+          type: integer
+          minimum: 1
+          maximum: 7
+    PerfilBienestar:
+      type: object
+      required: [cliente_id, modalidad_entrenamiento, estatura_cm, objetivo, compartir_entrenador]
+      properties:
+        id:
+          type: integer
+        cliente_id:
+          type: integer
+        modalidad_entrenamiento:
+          type: string
+          enum: [guiado, autonomo]
+        entrenador_id:
+          type: integer
+        estatura_cm:
+          type: number
+        objetivo:
+          type: string
+        compartir_entrenador:
+          type: boolean
+        consentimiento_compartir_en:
+          type: string
+          format: date-time
     MetodoPago:
       type: string
       enum: [tarjeta, deuna, efectivo]
@@ -1523,6 +1936,74 @@ components:
         cliente_id:
           type: integer
           minimum: 1
+    SolicitudPropuestaRutina:
+      type: object
+      additionalProperties: false
+      required: [objetivo, dias_semana]
+      properties:
+        objetivo:
+          type: string
+          minLength: 1
+          maxLength: 300
+        dias_semana:
+          type: integer
+          minimum: 1
+          maximum: 7
+    PropuestaRutina:
+      type: object
+      additionalProperties: false
+      required: [titulo, descripcion, dias_semana, ejercicios]
+      properties:
+        titulo:
+          type: string
+          minLength: 1
+          maxLength: 120
+        descripcion:
+          type: string
+          minLength: 1
+          maxLength: 500
+        dias_semana:
+          type: integer
+          minimum: 1
+          maximum: 7
+        ejercicios:
+          type: array
+          minItems: 1
+          maxItems: 35
+          items:
+            $ref: "#/components/schemas/EjercicioPropuesto"
+    EjercicioPropuesto:
+      type: object
+      additionalProperties: false
+      required: [ejercicio_id, dia, series, repeticiones, rango_rpe, descanso_seg]
+      properties:
+        ejercicio_id:
+          type: integer
+          minimum: 1
+        ejercicio_nombre:
+          type: string
+        dia:
+          type: integer
+          minimum: 1
+          maximum: 7
+        series:
+          type: integer
+          minimum: 2
+          maximum: 5
+        repeticiones:
+          type: integer
+          minimum: 5
+          maximum: 20
+        rango_rpe:
+          type: string
+          enum: ["5-6", "6-7", "6-8", "7-8"]
+        descanso_seg:
+          type: integer
+          minimum: 45
+          maximum: 300
+        notas:
+          type: string
+          maxLength: 300
     ActualizacionRutina:
       type: object
       additionalProperties: false
@@ -1919,6 +2400,30 @@ components:
           const: true
         datos:
           $ref: "#/components/schemas/Rutina"
+    RespuestaPropuestaRutina:
+      type: object
+      required: [ok, datos]
+      properties:
+        ok:
+          type: boolean
+          const: true
+        datos:
+          type: object
+          required: [proveedor, propuesta]
+          properties:
+            proveedor:
+              type: string
+            propuesta:
+              $ref: "#/components/schemas/PropuestaRutina"
+    RespuestaPerfilBienestar:
+      type: object
+      required: [ok, datos]
+      properties:
+        ok:
+          type: boolean
+          const: true
+        datos:
+          $ref: "#/components/schemas/PerfilBienestar"
     RespuestaListaClientes:
       type: object
       required: [ok, datos]

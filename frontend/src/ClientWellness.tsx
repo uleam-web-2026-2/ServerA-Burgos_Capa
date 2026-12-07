@@ -1,6 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import {
   apiRequest,
+  type EntrenadorDisponible,
   type MedicionCorporal,
   type PerfilBienestar,
   type ProductoAlimenticio,
@@ -11,6 +12,7 @@ import { EmptyState, ErrorState, LoadingState, PageHeading } from './ui'
 
 export function ClientWellnessPage({ token, liveRevision }: { token: string; liveRevision: number }) {
   const profile = useApiData<PerfilBienestar>('/mi/perfil-bienestar', token, liveRevision)
+  const trainers = useApiData<EntrenadorDisponible[]>('/entrenadores/disponibles', token, liveRevision)
   const measurements = useApiData<MedicionCorporal[]>('/mi/mediciones', token, liveRevision)
   const meals = useApiData<RegistroAlimentacion[]>('/mi/alimentacion', token, liveRevision)
 
@@ -160,7 +162,17 @@ export function ClientWellnessPage({ token, liveRevision }: { token: string; liv
         </div>
         {profile.loading && <LoadingState label="Cargando tu perfil…" />}
         {profile.error && <ErrorState error={profile.error} onRetry={() => profile.reload()} />}
-        {profile.data && <WellnessProfileForm token={token} initialProfile={profile.data} onSaved={() => profile.reload()} />}
+        {profile.data && (
+          <WellnessProfileForm
+            token={token}
+            initialProfile={profile.data}
+            trainers={trainers.data ?? []}
+            trainersError={trainers.error}
+            trainersLoading={trainers.loading}
+            onRetryTrainers={() => trainers.reload()}
+            onSaved={() => profile.reload()}
+          />
+        )}
       </section>
 
       <section className="panel wellness-panel">
@@ -270,14 +282,24 @@ export function ClientWellnessPage({ token, liveRevision }: { token: string; liv
 function WellnessProfileForm({
   token,
   initialProfile,
+  trainers,
+  trainersError,
+  trainersLoading,
+  onRetryTrainers,
   onSaved,
 }: {
   token: string
   initialProfile: PerfilBienestar
+  trainers: EntrenadorDisponible[]
+  trainersError: string
+  trainersLoading: boolean
+  onRetryTrainers: () => void
   onSaved: () => void
 }) {
   const [height, setHeight] = useState(initialProfile.estatura_cm > 0 ? String(initialProfile.estatura_cm) : '')
   const [goal, setGoal] = useState(initialProfile.objetivo ?? '')
+  const [mode, setMode] = useState<'guiado' | 'autonomo'>(initialProfile.modalidad_entrenamiento)
+  const [trainerId, setTrainerId] = useState(initialProfile.entrenador_id ? String(initialProfile.entrenador_id) : '')
   const [shareMeasurements, setShareMeasurements] = useState(initialProfile.compartir_entrenador)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -295,7 +317,9 @@ function WellnessProfileForm({
         body: {
           estatura_cm: Number(height),
           objetivo: goal,
-          compartir_entrenador: shareMeasurements,
+          modalidad_entrenamiento: mode,
+          entrenador_id: mode === 'guiado' ? Number(trainerId) : 0,
+          compartir_entrenador: mode === 'guiado' && shareMeasurements,
         },
       })
       onSaved()
@@ -311,7 +335,28 @@ function WellnessProfileForm({
     <>
       {error && <div className="alert alert-error" role="alert">{error}</div>}
       {notice && <div className="alert alert-success" role="status">{notice}</div>}
+      {trainersError && <ErrorState error={trainersError} onRetry={onRetryTrainers} />}
       <form className="form-grid wellness-form" onSubmit={(event) => void saveProfile(event)}>
+        <label>
+          Modalidad de entrenamiento
+          <select value={mode} onChange={(event) => {
+            const nextMode = event.target.value as 'guiado' | 'autonomo'
+            setMode(nextMode)
+            if (nextMode === 'autonomo') setShareMeasurements(false)
+          }}>
+            <option value="autonomo">Autónomo: organizo mi propio plan</option>
+            <option value="guiado">Guiado: elijo un entrenador</option>
+          </select>
+        </label>
+        {mode === 'guiado' && (
+          <label>
+            Entrenador
+            <select value={trainerId} onChange={(event) => setTrainerId(event.target.value)} required>
+              <option value="">{trainersLoading ? 'Cargando entrenadores…' : 'Selecciona un entrenador'}</option>
+              {trainers.map((trainer) => <option key={trainer.id} value={trainer.id}>{trainer.nombre}</option>)}
+            </select>
+          </label>
+        )}
         <label>
           Estatura (cm)
           <input type="number" min="80" max="250" step="0.1" value={height} onChange={(event) => setHeight(event.target.value)} required />
@@ -320,10 +365,12 @@ function WellnessProfileForm({
           Objetivo personal
           <input maxLength={300} value={goal} onChange={(event) => setGoal(event.target.value)} placeholder="Ej. mejorar fuerza y constancia" required />
         </label>
-        <label className="check-label wellness-consent">
-          <input type="checkbox" checked={shareMeasurements} onChange={(event) => setShareMeasurements(event.target.checked)} />
-          <span>Autorizo compartir mi estatura, objetivo y mediciones corporales con mi entrenador asignado. Puedo retirar este permiso cuando quiera. Mi diario de alimentos no se comparte.</span>
-        </label>
+        {mode === 'guiado' && (
+          <label className="check-label wellness-consent">
+            <input type="checkbox" checked={shareMeasurements} onChange={(event) => setShareMeasurements(event.target.checked)} />
+            <span>Autorizo compartir mi estatura, objetivo y mediciones corporales con el entrenador elegido. Puedo retirar este permiso cuando quiera. Mi diario de alimentos no se comparte.</span>
+          </label>
+        )}
         <div className="span-two">
           <button type="submit" className="button button-primary button-small" disabled={busy}>
             {busy ? 'Guardando…' : 'Guardar perfil'}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
-import { apiRequest, type EjercicioRutina, type OrdenPago, type ResultadoEntrenamiento, type Rutina, type SesionEntrenamiento, type SessionProfile, useApiData } from './api'
+import { apiRequest, type Ejercicio, type EjercicioRutina, type OrdenPago, type PerfilBienestar, type PropuestaRutina, type RespuestaPropuestaRutina, type ResultadoEntrenamiento, type Rutina, type SesionEntrenamiento, type SessionProfile, useApiData } from './api'
 import { PaymentsPage } from './ClientPayments'
 import { ClientWellnessPage } from './ClientWellness'
 import { GymAssistant } from './GymAssistant'
@@ -186,12 +186,23 @@ function MetricCard({ label, value, icon, detail }: { label: string; value: stri
 
 function ClientRoutinesPage({ token, liveRevision }: { token: string; liveRevision: number }) {
   const routines = useApiData<Rutina[]>('/mis/rutinas', token, liveRevision)
+  const profile = useApiData<PerfilBienestar>('/mi/perfil-bienestar', token, liveRevision)
   const [statusFilter, setStatusFilter] = useState('')
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [completeTarget, setCompleteTarget] = useState<Rutina | null>(null)
   const [actionError, setActionError] = useState('')
   const [notice, setNotice] = useState('')
   const [busyId, setBusyId] = useState<number | null>(null)
+  const [routineTitle, setRoutineTitle] = useState('')
+  const [routineDescription, setRoutineDescription] = useState('')
+  const [routineDays, setRoutineDays] = useState('3')
+  const [creatingRoutine, setCreatingRoutine] = useState(false)
+  const [proposalObjective, setProposalObjective] = useState('')
+  const [proposalDays, setProposalDays] = useState('3')
+  const [proposal, setProposal] = useState<PropuestaRutina | null>(null)
+  const [generatingProposal, setGeneratingProposal] = useState(false)
+  const [applyingProposal, setApplyingProposal] = useState(false)
+  const proposalObjectiveValue = proposalObjective || profile.data?.objetivo || ''
 
   const filteredRoutines = useMemo(() => {
     const list = routines.data ?? []
@@ -224,6 +235,76 @@ function ClientRoutinesPage({ token, liveRevision }: { token: string; liveRevisi
     }
   }
 
+  async function createRoutine(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setCreatingRoutine(true)
+    setActionError('')
+    setNotice('')
+    try {
+      const routine = await apiRequest<Rutina>('/mis/rutinas', {
+        token,
+        method: 'POST',
+        body: {
+          titulo: routineTitle,
+          descripcion: routineDescription,
+          dias_semana: Number(routineDays),
+        },
+      })
+      setRoutineTitle('')
+      setRoutineDescription('')
+      routines.reload()
+      setSelectedId(routine.id)
+      setNotice(`Se creó la rutina "${routine.titulo}". Ahora puedes agregarle ejercicios.`)
+    } catch (reason) {
+      setActionError(reason instanceof Error ? reason.message : 'No se pudo crear la rutina.')
+    } finally {
+      setCreatingRoutine(false)
+    }
+  }
+
+  async function generateProposal(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setGeneratingProposal(true)
+    setActionError('')
+    setNotice('')
+    setProposal(null)
+    try {
+      const result = await apiRequest<RespuestaPropuestaRutina>('/mis/rutinas/propuestas', {
+        token,
+        method: 'POST',
+        body: { objetivo: proposalObjectiveValue, dias_semana: Number(proposalDays) },
+      })
+      setProposal(result.propuesta)
+      setNotice('La propuesta está lista para revisar. No se guardará hasta que la aceptes.')
+    } catch (reason) {
+      setActionError(reason instanceof Error ? reason.message : 'No se pudo generar la propuesta.')
+    } finally {
+      setGeneratingProposal(false)
+    }
+  }
+
+  async function applyProposal() {
+    if (!proposal) return
+    setApplyingProposal(true)
+    setActionError('')
+    setNotice('')
+    try {
+      const routine = await apiRequest<Rutina>('/mis/rutinas/propuestas/aplicar', {
+        token,
+        method: 'POST',
+        body: proposal,
+      })
+      setProposal(null)
+      routines.reload()
+      setSelectedId(routine.id)
+      setNotice(`Se creó la rutina "${routine.titulo}". Puedes revisar y ajustar sus ejercicios.`)
+    } catch (reason) {
+      setActionError(reason instanceof Error ? reason.message : 'No se pudo aplicar la propuesta.')
+    } finally {
+      setApplyingProposal(false)
+    }
+  }
+
   return (
     <>
       <PageHeading
@@ -243,12 +324,95 @@ function ClientRoutinesPage({ token, liveRevision }: { token: string; liveRevisi
         </select>
       </div>
 
+      {profile.data?.modalidad_entrenamiento === 'autonomo' && (
+        <section className="panel wellness-panel">
+          <div className="panel-heading">
+            <div><span className="eyebrow">ASISTENTE DE PLANIFICACIÓN</span><h2>Proponer rutina con IA</h2></div>
+          </div>
+          <p className="muted-copy">La propuesta se basa en tu objetivo y en el catálogo disponible. Revísala antes de crearla.</p>
+          <form className="form-grid wellness-form" onSubmit={(event) => void generateProposal(event)}>
+            <label className="span-two">
+              Objetivo del plan
+              <input value={proposalObjectiveValue} onChange={(event) => setProposalObjective(event.target.value)} maxLength={300} required />
+            </label>
+            <label>
+              Días por semana
+              <input type="number" min="1" max="7" value={proposalDays} onChange={(event) => setProposalDays(event.target.value)} required />
+            </label>
+            <div className="span-two">
+              <button type="submit" className="button button-primary button-small" disabled={generatingProposal}>
+                {generatingProposal ? 'Generando propuesta…' : 'Generar propuesta'}
+              </button>
+            </div>
+          </form>
+          {proposal && (
+            <div className="proposal-preview">
+              <div className="panel-heading">
+                <div><span className="eyebrow">BORRADOR · AÚN NO GUARDADO</span><h3>{proposal.titulo}</h3></div>
+              </div>
+              <p>{proposal.descripcion}</p>
+              {Array.from({ length: proposal.dias_semana }, (_, index) => index + 1).map((day) => (
+                <div className="proposal-day" key={day}>
+                  <strong>Día {day}</strong>
+                  <ul>
+                    {proposal.ejercicios.filter((exercise) => exercise.dia === day).map((exercise, index) => (
+                      <li key={`${exercise.ejercicio_id}-${day}-${index}`}>
+                        {exercise.ejercicio_nombre} · {exercise.series} × {exercise.repeticiones} · RPE {exercise.rango_rpe} · descanso {exercise.descanso_seg} s
+                        {exercise.notas ? ` · ${exercise.notas}` : ''}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+              <div className="card-actions">
+                <button type="button" className="button button-small button-quiet" onClick={() => { setProposal(null); setNotice('') }} disabled={applyingProposal}>Descartar</button>
+                <button type="button" className="button button-small button-primary" onClick={() => void applyProposal()} disabled={applyingProposal}>
+                  {applyingProposal ? 'Creando rutina…' : 'Aceptar y crear rutina'}
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {profile.data?.modalidad_entrenamiento === 'autonomo' && (
+        <section className="panel wellness-panel">
+          <div className="panel-heading">
+            <div><span className="eyebrow">PLAN AUTÓNOMO</span><h2>Crear una rutina</h2></div>
+          </div>
+          <form className="form-grid wellness-form" onSubmit={(event) => void createRoutine(event)}>
+            <label>
+              Título
+              <input value={routineTitle} onChange={(event) => setRoutineTitle(event.target.value)} maxLength={200} required />
+            </label>
+            <label>
+              Días por semana
+              <input type="number" min="1" max="7" value={routineDays} onChange={(event) => setRoutineDays(event.target.value)} required />
+            </label>
+            <label className="span-two">
+              Descripción
+              <textarea value={routineDescription} onChange={(event) => setRoutineDescription(event.target.value)} maxLength={1000} rows={3} required />
+            </label>
+            <div className="span-two">
+              <button type="submit" className="button button-primary button-small" disabled={creatingRoutine}>
+                {creatingRoutine ? 'Creando…' : 'Crear rutina'}
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
+
       {routines.loading && <LoadingState />}
+      {profile.error && <ErrorState error={profile.error} onRetry={() => profile.reload()} />}
       {routines.error && <ErrorState error={routines.error} onRetry={() => routines.reload()} />}
       {filteredRoutines.length === 0 && !routines.loading && (
         <EmptyState
           title={statusFilter ? 'Sin rutinas en ese estado' : 'Todavía no hay rutinas asignadas'}
-          description={statusFilter ? 'Prueba cambiando el filtro seleccionado.' : 'Tu entrenador aparecerá aquí cuando prepare tu plan.'}
+          description={statusFilter
+            ? 'Prueba cambiando el filtro seleccionado.'
+            : profile.data?.modalidad_entrenamiento === 'autonomo'
+              ? 'Crea tu rutina autónoma en el formulario de arriba.'
+              : 'Tu entrenador aparecerá aquí cuando prepare tu plan.'}
         />
       )}
 
@@ -284,7 +448,13 @@ function ClientRoutinesPage({ token, liveRevision }: { token: string; liveRevisi
                 </button>
               )}
             </div>
-            {selectedId === routine.id && <RoutineDetails routine={routine} token={token} />}
+            {selectedId === routine.id && (
+              <RoutineDetails
+                routine={routine}
+                token={token}
+                editable={profile.data?.modalidad_entrenamiento === 'autonomo' && routine.estado === 'pendiente'}
+              />
+            )}
           </article>
         ))}
       </div>
@@ -292,7 +462,7 @@ function ClientRoutinesPage({ token, liveRevision }: { token: string; liveRevisi
       <ConfirmDialog
         open={Boolean(completeTarget)}
         title="Completar rutina"
-        description={completeTarget ? `¿Ya terminaste la rutina "${completeTarget.titulo}"? Al marcarla como completada se notificará a tu entrenador.` : ''}
+        description={completeTarget ? `¿Ya terminaste la rutina "${completeTarget.titulo}"? Pasará a Completada y no podrá volver a iniciarse.` : ''}
         confirmLabel="Sí, completar rutina"
         busy={Boolean(completeTarget && busyId === completeTarget.id)}
         onCancel={() => setCompleteTarget(null)}
@@ -304,9 +474,19 @@ function ClientRoutinesPage({ token, liveRevision }: { token: string; liveRevisi
   )
 }
 
-function RoutineDetails({ routine, token }: { routine: Rutina; token: string }) {
+function RoutineDetails({ routine, token, editable }: { routine: Rutina; token: string; editable: boolean }) {
   const exercises = useApiData<EjercicioRutina[]>(`/rutinas/${routine.id}/ejercicios`, token)
+  const catalog = useApiData<Ejercicio[]>(editable ? '/ejercicios' : null, token)
   const [activeDay, setActiveDay] = useState<number | 'all'>('all')
+  const [exerciseId, setExerciseId] = useState('')
+  const [exerciseDay, setExerciseDay] = useState('1')
+  const [sets, setSets] = useState('3')
+  const [repetitions, setRepetitions] = useState('10')
+  const [rpe, setRpe] = useState('6-8')
+  const [restSeconds, setRestSeconds] = useState('90')
+  const [assignmentBusy, setAssignmentBusy] = useState(false)
+  const [assignmentError, setAssignmentError] = useState('')
+  const [assignmentNotice, setAssignmentNotice] = useState('')
   const dayTabs = useMemo(() => Array.from({ length: routine.dias_semana }, (_, i) => i + 1), [routine.dias_semana])
 
   const visibleExercises = useMemo(() => {
@@ -315,9 +495,65 @@ function RoutineDetails({ routine, token }: { routine: Rutina; token: string }) 
     return list.filter((item) => item.dia === activeDay)
   }, [exercises.data, activeDay])
 
+  async function addExercise(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setAssignmentBusy(true)
+    setAssignmentError('')
+    setAssignmentNotice('')
+    try {
+      await apiRequest(`/mis/rutinas/${routine.id}/ejercicios`, {
+        token,
+        method: 'POST',
+        body: {
+          ejercicio_id: Number(exerciseId),
+          dia: Number(exerciseDay),
+          series: Number(sets),
+          repeticiones: Number(repetitions),
+          rango_rpe: rpe,
+          descanso_seg: Number(restSeconds),
+        },
+      })
+      exercises.reload()
+      setAssignmentNotice('Ejercicio agregado a tu rutina.')
+    } catch (reason) {
+      setAssignmentError(reason instanceof Error ? reason.message : 'No se pudo agregar el ejercicio.')
+    } finally {
+      setAssignmentBusy(false)
+    }
+  }
+
   return (
     <div className="assignment-panel client-plan">
       <WorkoutSessionTimer routineId={routine.id} token={token} />
+      {editable && (
+        <section className="wellness-panel">
+          <h4>Agregar ejercicio a tu rutina</h4>
+          {assignmentError && <div className="alert alert-error" role="alert">{assignmentError}</div>}
+          {assignmentNotice && <div className="alert alert-success" role="status">{assignmentNotice}</div>}
+          {catalog.error && <ErrorState error={catalog.error} onRetry={() => catalog.reload()} />}
+          <form className="form-grid wellness-form" onSubmit={(event) => void addExercise(event)}>
+            <label className="span-two">
+              Ejercicio
+              <select value={exerciseId} onChange={(event) => setExerciseId(event.target.value)} required>
+                <option value="">Selecciona un ejercicio</option>
+                {(catalog.data ?? []).map((exercise) => (
+                  <option key={exercise.id} value={exercise.id}>{exercise.nombre} · {exercise.categoria}</option>
+                ))}
+              </select>
+            </label>
+            <label>Día<input type="number" min="1" max={routine.dias_semana} value={exerciseDay} onChange={(event) => setExerciseDay(event.target.value)} required /></label>
+            <label>Series<input type="number" min="1" max="20" value={sets} onChange={(event) => setSets(event.target.value)} required /></label>
+            <label>Repeticiones<input type="number" min="1" max="100" value={repetitions} onChange={(event) => setRepetitions(event.target.value)} required /></label>
+            <label>Rango RPE<input value={rpe} onChange={(event) => setRpe(event.target.value)} maxLength={20} required /></label>
+            <label>Descanso (segundos)<input type="number" min="0" max="600" value={restSeconds} onChange={(event) => setRestSeconds(event.target.value)} required /></label>
+            <div className="span-two">
+              <button type="submit" className="button button-primary button-small" disabled={assignmentBusy || catalog.loading || (catalog.data?.length ?? 0) === 0}>
+                {assignmentBusy ? 'Agregando…' : 'Agregar ejercicio'}
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
       <div className="day-tabs" role="tablist" aria-label="Días de entrenamiento">
         <button
           type="button"
@@ -350,7 +586,9 @@ function RoutineDetails({ routine, token }: { routine: Rutina; token: string }) 
       {exercises.error && <ErrorState error={exercises.error} onRetry={() => exercises.reload()} />}
       {visibleExercises.length === 0 && !exercises.loading && (
         <p className="muted-copy">
-          {activeDay === 'all' ? 'Tu entrenador todavía no agregó ejercicios.' : `No hay ejercicios asignados para el Día ${activeDay}.`}
+          {activeDay === 'all'
+            ? editable ? 'Agrega ejercicios para comenzar tu rutina.' : 'Tu entrenador todavía no agregó ejercicios.'
+            : `No hay ejercicios asignados para el Día ${activeDay}.`}
         </p>
       )}
       <div className="client-exercise-list">

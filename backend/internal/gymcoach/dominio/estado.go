@@ -17,6 +17,8 @@ var (
 	ErrPlantillaNoEncontrada = errors.New("plantilla no encontrada")
 	ErrResultadoNoEncontrado = errors.New("resultado no encontrado")
 	ErrPermisoDenegado       = errors.New("permiso denegado")
+	ErrDiaRutinaInvalido     = errors.New("el día excede la duración de la rutina")
+	ErrRutinaNoEditable      = errors.New("la rutina ya no está pendiente")
 )
 
 var EstadosValidos = map[string]bool{

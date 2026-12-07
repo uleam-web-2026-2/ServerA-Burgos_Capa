@@ -20,6 +20,7 @@ type DatosBienestarCompartidos struct {
 type RepositorioBienestar interface {
 	ObtenerPerfil(context.Context, uint) (dominio.PerfilBienestar, error)
 	GuardarPerfil(context.Context, dominio.PerfilBienestar) (dominio.PerfilBienestar, error)
+	ListarEntrenadores(context.Context) ([]dominio.Entrenador, error)
 	ListarMediciones(context.Context, uint) ([]dominio.MedicionCorporal, error)
 	RegistrarMedicion(context.Context, dominio.MedicionCorporal) (dominio.MedicionCorporal, error)
 	ListarAlimentacion(context.Context, uint) ([]dominio.RegistroAlimentacion, error)
@@ -45,19 +46,42 @@ func (s *ServicioBienestar) PerfilPropio(ctx context.Context, actor dominio.Acto
 	return s.repositorio.ObtenerPerfil(ctx, actor.ClienteID)
 }
 
+func (s *ServicioBienestar) EntrenadoresDisponibles(ctx context.Context, actor dominio.Actor) ([]EntrenadorDisponible, error) {
+	if !actorValido(actor, dominio.RolCliente) {
+		return nil, dominio.ErrPermisoDenegado
+	}
+	entrenadores, err := s.repositorio.ListarEntrenadores(ctx)
+	if err != nil {
+		return nil, err
+	}
+	salida := make([]EntrenadorDisponible, 0, len(entrenadores))
+	for _, entrenador := range entrenadores {
+		salida = append(salida, EntrenadorDisponible{ID: entrenador.ID, Nombre: entrenador.Nombre})
+	}
+	return salida, nil
+}
+
 func (s *ServicioBienestar) GuardarPerfilPropio(ctx context.Context, actor dominio.Actor, entrada PerfilBienestarEntrada) (dominio.PerfilBienestar, error) {
 	if !actorValido(actor, dominio.RolCliente) {
 		return dominio.PerfilBienestar{}, dominio.ErrPermisoDenegado
 	}
 	entrada.Objetivo = strings.TrimSpace(entrada.Objetivo)
-	if entrada.EstaturaCm < 80 || entrada.EstaturaCm > 250 || entrada.Objetivo == "" || len([]rune(entrada.Objetivo)) > 300 {
+	if entrada.EstaturaCm < 80 || entrada.EstaturaCm > 250 || entrada.Objetivo == "" || len([]rune(entrada.Objetivo)) > 300 ||
+		(entrada.ModalidadEntrenamiento != dominio.ModalidadGuiada && entrada.ModalidadEntrenamiento != dominio.ModalidadAutonoma) ||
+		(entrada.ModalidadEntrenamiento == dominio.ModalidadGuiada && entrada.EntrenadorID == 0) ||
+		(entrada.ModalidadEntrenamiento == dominio.ModalidadAutonoma && entrada.CompartirEntrenador) {
 		return dominio.PerfilBienestar{}, ErrDatosBienestarInvalidos
 	}
 	perfil := dominio.PerfilBienestar{
-		ClienteID:           actor.ClienteID,
-		EstaturaCm:          entrada.EstaturaCm,
-		Objetivo:            entrada.Objetivo,
-		CompartirEntrenador: entrada.CompartirEntrenador,
+		ClienteID:              actor.ClienteID,
+		ModalidadEntrenamiento: entrada.ModalidadEntrenamiento,
+		EstaturaCm:             entrada.EstaturaCm,
+		Objetivo:               entrada.Objetivo,
+		CompartirEntrenador:    entrada.CompartirEntrenador,
+	}
+	if entrada.ModalidadEntrenamiento == dominio.ModalidadGuiada {
+		entrenadorID := entrada.EntrenadorID
+		perfil.EntrenadorID = &entrenadorID
 	}
 	if entrada.CompartirEntrenador {
 		consentidoEn := s.ahora()
@@ -164,7 +188,14 @@ func numeroEnRango(valor, minimo, maximo float64) bool {
 }
 
 type PerfilBienestarEntrada struct {
-	EstaturaCm          float64 `json:"estatura_cm"`
-	Objetivo            string  `json:"objetivo"`
-	CompartirEntrenador bool    `json:"compartir_entrenador"`
+	EstaturaCm             float64 `json:"estatura_cm"`
+	Objetivo               string  `json:"objetivo"`
+	ModalidadEntrenamiento string  `json:"modalidad_entrenamiento"`
+	EntrenadorID           uint    `json:"entrenador_id"`
+	CompartirEntrenador    bool    `json:"compartir_entrenador"`
+}
+
+type EntrenadorDisponible struct {
+	ID     uint   `json:"id"`
+	Nombre string `json:"nombre"`
 }

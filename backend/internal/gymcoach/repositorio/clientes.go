@@ -33,7 +33,7 @@ func (r *Clientes) CrearCliente(ctx context.Context, cliente *dominio.Cliente) e
 
 func (r *Clientes) ListarClientesPorEntrenador(ctx context.Context, entrenadorID uint, estado string) ([]dominio.Cliente, error) {
 	var clientes []dominio.Cliente
-	query := r.DB.WithContext(ctx).Where("entrenador_id = ?", entrenadorID).
+	query := r.DB.WithContext(ctx).Where("entrenador_id = ? AND modalidad_entrenamiento = ?", entrenadorID, dominio.ModalidadGuiada).
 		Preload("Entrenador")
 	if estado != "" {
 		query = query.Preload("Rutinas", "estado = ?", estado)
@@ -46,7 +46,7 @@ func (r *Clientes) ListarClientesPorEntrenador(ctx context.Context, entrenadorID
 
 func (r *Clientes) PerteneceAEntrenador(ctx context.Context, clienteID, entrenadorID uint) (bool, error) {
 	var cliente dominio.Cliente
-	err := r.DB.WithContext(ctx).Where("id = ? AND entrenador_id = ?", clienteID, entrenadorID).
+	err := r.DB.WithContext(ctx).Where("id = ? AND entrenador_id = ? AND modalidad_entrenamiento = ?", clienteID, entrenadorID, dominio.ModalidadGuiada).
 		First(&cliente).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return false, nil
@@ -59,7 +59,7 @@ func (r *Clientes) ActualizarClientePropio(ctx context.Context, actor dominio.Ac
 		return dominio.Cliente{}, dominio.ErrPermisoDenegado
 	}
 	resultado := r.DB.WithContext(ctx).Model(&dominio.Cliente{}).
-		Where("id = ? AND entrenador_id = ?", clienteID, actor.EntrenadorID).
+		Where("id = ? AND entrenador_id = ? AND modalidad_entrenamiento = ?", clienteID, actor.EntrenadorID, dominio.ModalidadGuiada).
 		Updates(map[string]any{
 			"nombre":   cambios.Nombre,
 			"correo":   cambios.Correo,
@@ -74,7 +74,7 @@ func (r *Clientes) ActualizarClientePropio(ctx context.Context, actor dominio.Ac
 
 	var cliente dominio.Cliente
 	err := r.DB.WithContext(ctx).
-		Where("id = ? AND entrenador_id = ?", clienteID, actor.EntrenadorID).
+		Where("id = ? AND entrenador_id = ? AND modalidad_entrenamiento = ?", clienteID, actor.EntrenadorID, dominio.ModalidadGuiada).
 		First(&cliente).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return dominio.Cliente{}, dominio.ErrClienteInvalido

@@ -83,6 +83,42 @@ func TestAdaptadorGroqUsaBearerYParseaRespuesta(t *testing.T) {
 	}
 }
 
+func TestAdaptadorSolicitaFormatoJSONParaRutinasEstructuradas(t *testing.T) {
+	for _, proveedor := range []string{"gemini", "groq"} {
+		t.Run(proveedor, func(t *testing.T) {
+			servidor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var cuerpo map[string]any
+				if err := json.NewDecoder(r.Body).Decode(&cuerpo); err != nil {
+					t.Fatalf("JSON de solicitud inválido: %v", err)
+				}
+				if proveedor == "gemini" {
+					configuracion, ok := cuerpo["generationConfig"].(map[string]any)
+					if !ok || configuracion["responseMimeType"] != "application/json" {
+						t.Errorf("Gemini no recibió el modo JSON: %+v", cuerpo)
+					}
+					_, _ = w.Write([]byte(`{"candidates":[{"content":{"parts":[{"text":"{}"}]}}]}`))
+					return
+				}
+				formato, ok := cuerpo["response_format"].(map[string]any)
+				if !ok || formato["type"] != "json_object" {
+					t.Errorf("Groq no recibió el modo JSON: %+v", cuerpo)
+				}
+				_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{}"}}]}`))
+			}))
+			defer servidor.Close()
+
+			adaptador := &AdaptadorHTTP{
+				URL: servidor.URL, Clave: "clave-prueba", Modelo: "modelo-prueba",
+				Proveedor: proveedor, Cliente: servidor.Client(),
+			}
+			entrada := `{"modo":"rutina_estructurada","objetivo":"Fuerza","dias_semana":2}`
+			if _, err := adaptador.Interpretar(context.Background(), entrada); err != nil {
+				t.Fatalf("la petición estructurada falló: %v", err)
+			}
+		})
+	}
+}
+
 func TestAdaptadorHTTPIndisponibleDevuelveErrorControlado(t *testing.T) {
 	servidor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusTooManyRequests)

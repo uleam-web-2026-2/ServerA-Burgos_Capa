@@ -43,6 +43,7 @@ func (s *ServicioClientes) Crear(ctx context.Context, entrada ClienteEntrada) (C
 	cliente.Nombre = strings.TrimSpace(cliente.Nombre)
 	cliente.Correo = strings.TrimSpace(cliente.Correo)
 	cliente.Objetivo = strings.TrimSpace(cliente.Objetivo)
+	cliente.ModalidadEntrenamiento = dominio.ModalidadGuiada
 	if err := s.repositorio.CrearCliente(ctx, &cliente); err != nil {
 		return ClienteSalida{}, err
 	}

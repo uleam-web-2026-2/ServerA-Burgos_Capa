@@ -141,6 +141,9 @@ func main() {
 	avisos := gymcoach.NuevosAvisos(cfg.OrigenFront, gymcoach.NuevoAlmacenTicketsRedis(redisClient))
 	servicioRutinas.AvisarCon(avisos)
 	servicioRutinas.AvisarCreacionCon(avisos)
+	servicioPropuestas := aplicacion.NuevoServicioPropuestasRutina(ia.NuevoServicio(modeloIA), servicioEntrenamiento, repositorioRutinas)
+	servicioPropuestas.AvisarCreacionCon(avisos)
+	limitarPropuestasIA := limitadorUsuario(cfg.IAIntentosUsuario, time.Minute)
 
 	r.Group(func(httpRutas chi.Router) {
 		httpRutas.Use(middleware.Timeout(cfg.TiempoEspera))
@@ -152,13 +155,16 @@ func main() {
 			ServicioPlantillas:    servicioPlantillas,
 			ServicioRegistro:      servicioRegistro,
 			ServicioBienestar:     servicioBienestar,
+			ServicioPropuestas:    servicioPropuestas,
 			ServicioPagos:         servicioPagos,
 			ServicioReportes:      servicioReportes,
 			BuscadorAlimentos:     nutricion.NuevoOpenFoodFacts(),
+			ProveedorIA:           cfg.IAProveedor,
 			LimitarRegistro:       limitadorIP(5, time.Minute, cfg.ProxiesConfiables),
 			LimitarEmbudo:         limitadorIP(30, time.Minute, cfg.ProxiesConfiables),
 			LimitarPagos:          limitadorUsuario(5, time.Minute),
 			LimitarAlimentos:      limitadorUsuario(10, time.Minute),
+			LimitarPropuestasIA:   limitarPropuestasIA,
 		}).Rutas(httpRutas, tokens)
 		httpRutas.With(tokens.Autenticar, limitadorUsuario(20, time.Minute)).Post("/ws/ticket", avisos.EmitirTicket)
 		(&ia.Manejador{

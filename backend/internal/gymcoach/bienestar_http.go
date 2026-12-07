@@ -39,6 +39,19 @@ func (m *Manejador) verMiPerfilBienestar(w http.ResponseWriter, r *http.Request)
 	respuesta.Exito(w, http.StatusOK, perfil)
 }
 
+func (m *Manejador) listarEntrenadoresDisponibles(w http.ResponseWriter, r *http.Request) {
+	actor, ok := m.actorBienestar(w, r, sesion.RolCliente)
+	if !ok {
+		return
+	}
+	entrenadores, err := m.ServicioBienestar.EntrenadoresDisponibles(r.Context(), actor)
+	if err != nil {
+		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo obtener la lista de entrenadores")
+		return
+	}
+	respuesta.Exito(w, http.StatusOK, entrenadores)
+}
+
 func (m *Manejador) guardarMiPerfilBienestar(w http.ResponseWriter, r *http.Request) {
 	actor, ok := m.actorBienestar(w, r, sesion.RolCliente)
 	if !ok {
@@ -52,9 +65,11 @@ func (m *Manejador) guardarMiPerfilBienestar(w http.ResponseWriter, r *http.Requ
 	perfil, err := m.ServicioBienestar.GuardarPerfilPropio(r.Context(), actor, entrada)
 	switch {
 	case errors.Is(err, aplicacion.ErrDatosBienestarInvalidos):
-		respuesta.Error(w, http.StatusUnprocessableEntity, "datos_bienestar_invalidos", "Revisa la estatura y el objetivo indicados")
+		respuesta.Error(w, http.StatusUnprocessableEntity, "datos_bienestar_invalidos", "Revisa la modalidad, entrenador, estatura y objetivo indicados")
 	case errors.Is(err, dominio.ErrPermisoDenegado):
 		respuesta.Error(w, http.StatusForbidden, "permiso_denegado", "No tienes permiso para modificar este perfil")
+	case errors.Is(err, dominio.ErrEntrenadorInvalido):
+		respuesta.Error(w, http.StatusUnprocessableEntity, "entrenador_invalido", "Selecciona un entrenador disponible")
 	case err != nil:
 		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo guardar tu perfil de bienestar")
 	default:

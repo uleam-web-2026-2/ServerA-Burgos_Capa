@@ -1,6 +1,6 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { apiRequest, decodeProfile, useApiData } from './api'
-import type { Cliente, Ejercicio, EjercicioRutina, Rutina, SessionProfile } from './api'
+import type { Cliente, Ejercicio, EjercicioRutina, PropuestaRutina, RespuestaPropuestaRutina, Rutina, SessionProfile } from './api'
 import {
   ChartIcon,
   CheckCircleIcon,
@@ -486,6 +486,16 @@ function RoutinesPage({
   const [assignmentError, setAssignmentError] = useState('')
   const [assignmentNotice, setAssignmentNotice] = useState('')
   const [preselectedClient, setPreselectedClient] = useState(() => (initialClientId ? String(initialClientId) : ''))
+  const [proposalClient, setProposalClient] = useState(() => (initialClientId ? String(initialClientId) : ''))
+  const [proposalObjective, setProposalObjective] = useState('')
+  const [proposalDays, setProposalDays] = useState('3')
+  const [proposal, setProposal] = useState<PropuestaRutina | null>(null)
+  const [proposalError, setProposalError] = useState('')
+  const [proposalNotice, setProposalNotice] = useState('')
+  const [generatingProposal, setGeneratingProposal] = useState(false)
+  const [applyingProposal, setApplyingProposal] = useState(false)
+  const selectedProposalClient = clients.data?.find((client) => String(client.id) === proposalClient)
+  const proposalObjectiveValue = proposalObjective || selectedProposalClient?.objetivo || ''
 
   const filteredRoutines = useMemo(() => {
     const list = routines.data ?? []
@@ -580,6 +590,50 @@ function RoutinesPage({
     }
   }
 
+  async function generateProposal(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!proposalClient) return
+    setGeneratingProposal(true)
+    setProposalError('')
+    setProposalNotice('')
+    setProposal(null)
+    try {
+      const result = await apiRequest<RespuestaPropuestaRutina>(`/clientes/${proposalClient}/rutinas/propuestas`, {
+        token,
+        method: 'POST',
+        body: { objetivo: proposalObjectiveValue, dias_semana: Number(proposalDays) },
+      })
+      setProposal(result.propuesta)
+      setProposalNotice('Borrador listo. La rutina solo se asignará cuando confirmes la aprobación.')
+    } catch (reason) {
+      setProposalError(reason instanceof Error ? reason.message : 'No se pudo generar la propuesta.')
+    } finally {
+      setGeneratingProposal(false)
+    }
+  }
+
+  async function applyProposal() {
+    if (!proposal || !proposalClient) return
+    setApplyingProposal(true)
+    setProposalError('')
+    setProposalNotice('')
+    try {
+      const routine = await apiRequest<Rutina>(`/clientes/${proposalClient}/rutinas/propuestas/aplicar`, {
+        token,
+        method: 'POST',
+        body: proposal,
+      })
+      setProposal(null)
+      setSelectedId(routine.id)
+      routines.reload()
+      setProposalNotice(`Se aprobó y asignó la rutina "${routine.titulo}".`)
+    } catch (reason) {
+      setProposalError(reason instanceof Error ? reason.message : 'No se pudo aplicar la propuesta.')
+    } finally {
+      setApplyingProposal(false)
+    }
+  }
+
   function beginEdit(routine: Rutina) {
     setEditing(routine)
     setPreselectedClient(String(routine.cliente_id))
@@ -603,6 +657,76 @@ function RoutinesPage({
         title="Rutinas"
         description="Diseña bloques semanales, asigna ejercicios por día con RPE y descanso, o ajusta planes existentes."
       />
+
+      <section className="panel wellness-panel">
+        <div className="panel-heading">
+          <div><span className="eyebrow">ASISTENTE DE PLANIFICACIÓN</span><h2>Proponer rutina con IA</h2></div>
+        </div>
+        <p className="muted-copy">Genera un borrador para un cliente guiado de tu cartera. Revísalo y apruébalo antes de asignarlo.</p>
+        {proposalError && <div className="alert alert-error" role="alert">{proposalError}</div>}
+        {proposalNotice && <div className="alert alert-success" role="status">{proposalNotice}</div>}
+        {clients.error && <ErrorState error={clients.error} onRetry={() => clients.reload()} />}
+        <form className="form-grid wellness-form" onSubmit={(event) => void generateProposal(event)}>
+          <label>
+            Cliente guiado
+            <select
+              value={proposalClient}
+              onChange={(event) => {
+                const nextClient = event.target.value
+                setProposalClient(nextClient)
+                setProposalObjective(clients.data?.find((client) => String(client.id) === nextClient)?.objetivo ?? '')
+                setProposal(null)
+                setProposalError('')
+                setProposalNotice('')
+              }}
+              required
+            >
+              <option value="">Selecciona un cliente</option>
+              {clients.data?.map((client) => <option key={client.id} value={client.id}>{client.nombre}</option>)}
+            </select>
+          </label>
+          <label>
+            Días por semana
+            <input type="number" min="1" max="7" value={proposalDays} onChange={(event) => setProposalDays(event.target.value)} required />
+          </label>
+          <label className="span-two">
+            Objetivo del plan
+            <input value={proposalObjectiveValue} onChange={(event) => setProposalObjective(event.target.value)} maxLength={300} required />
+          </label>
+          <div className="span-two">
+            <button type="submit" className="button button-primary button-small" disabled={generatingProposal || clients.loading || !proposalClient}>
+              {generatingProposal ? 'Generando propuesta…' : 'Generar borrador'}
+            </button>
+          </div>
+        </form>
+        {proposal && (
+          <div className="proposal-preview">
+            <div className="panel-heading">
+              <div><span className="eyebrow">BORRADOR · PENDIENTE DE APROBACIÓN</span><h3>{proposal.titulo}</h3></div>
+            </div>
+            <p>{proposal.descripcion}</p>
+            {Array.from({ length: proposal.dias_semana }, (_, index) => index + 1).map((day) => (
+              <div className="proposal-day" key={day}>
+                <strong>Día {day}</strong>
+                <ul>
+                  {proposal.ejercicios.filter((exercise) => exercise.dia === day).map((exercise, index) => (
+                    <li key={`${exercise.ejercicio_id}-${day}-${index}`}>
+                      {exercise.ejercicio_nombre} · {exercise.series} × {exercise.repeticiones} · RPE {exercise.rango_rpe} · descanso {exercise.descanso_seg} s
+                      {exercise.notas ? ` · ${exercise.notas}` : ''}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+            <div className="card-actions">
+              <button type="button" className="button button-small button-quiet" onClick={() => { setProposal(null); setProposalNotice('') }} disabled={applyingProposal}>Descartar</button>
+              <button type="button" className="button button-small button-primary" onClick={() => void applyProposal()} disabled={applyingProposal}>
+                {applyingProposal ? 'Asignando…' : 'Aprobar y asignar rutina'}
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
 
       <section className="panel form-panel routine-form-panel">
         <div className="panel-heading">

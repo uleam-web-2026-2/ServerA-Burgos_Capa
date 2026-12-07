@@ -56,6 +56,10 @@ type repositorioComentarios interface {
 	CrearComentarioEntrenador(context.Context, dominio.Actor, uint, uint, string) (dominio.ComentarioEntrenamiento, error)
 }
 
+type repositorioAsignacionesAutonomas interface {
+	AsignarEjercicioRutinaAutonoma(context.Context, dominio.Actor, *dominio.RutinaEjercicio) error
+}
+
 func NuevoServicioEntrenamiento(repositorio RepositorioEntrenamiento, catalogos ...CatalogoEjerciciosExterno) *ServicioEntrenamiento {
 	servicio := &ServicioEntrenamiento{repositorio: repositorio}
 	if len(catalogos) > 0 {
@@ -152,6 +156,42 @@ func (s *ServicioEntrenamiento) AsignarEjercicioRutina(ctx context.Context, ruti
 		Notas:        strings.TrimSpace(entrada.Notas),
 	}
 	if err := s.repositorio.AsignarEjercicioRutina(ctx, &asignacion); err != nil {
+		return dominio.RutinaEjercicio{}, err
+	}
+	return asignacion, nil
+}
+
+func (s *ServicioEntrenamiento) AsignarEjercicioRutinaAutonoma(ctx context.Context, actor dominio.Actor, rutinaID uint, entrada RutinaEjercicioEntrada) (dominio.RutinaEjercicio, error) {
+	if !actorValido(actor, dominio.RolCliente) {
+		return dominio.RutinaEjercicio{}, dominio.ErrPermisoDenegado
+	}
+	if rutinaID == 0 || entrada.EjercicioID == 0 || entrada.Dia < 1 || entrada.Dia > 7 ||
+		entrada.Series < 1 || entrada.Repeticiones < 1 || entrada.DescansoSeg < 0 ||
+		strings.TrimSpace(entrada.RangoRPE) == "" {
+		return dominio.RutinaEjercicio{}, dominio.ErrAsignacionInvalida
+	}
+	existe, err := s.repositorio.ExisteEjercicio(ctx, entrada.EjercicioID)
+	if err != nil {
+		return dominio.RutinaEjercicio{}, err
+	}
+	if !existe {
+		return dominio.RutinaEjercicio{}, dominio.ErrEjercicioInvalido
+	}
+	repo, ok := s.repositorio.(repositorioAsignacionesAutonomas)
+	if !ok {
+		return dominio.RutinaEjercicio{}, errors.New("el repositorio no admite asignaciones autónomas")
+	}
+	asignacion := dominio.RutinaEjercicio{
+		RutinaID:     rutinaID,
+		EjercicioID:  entrada.EjercicioID,
+		Dia:          entrada.Dia,
+		Series:       entrada.Series,
+		Repeticiones: entrada.Repeticiones,
+		RangoRPE:     strings.TrimSpace(entrada.RangoRPE),
+		DescansoSeg:  entrada.DescansoSeg,
+		Notas:        strings.TrimSpace(entrada.Notas),
+	}
+	if err := repo.AsignarEjercicioRutinaAutonoma(ctx, actor, &asignacion); err != nil {
 		return dominio.RutinaEjercicio{}, err
 	}
 	return asignacion, nil

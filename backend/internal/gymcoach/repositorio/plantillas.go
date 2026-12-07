@@ -79,7 +79,7 @@ func (r *Plantillas) AsignarPlantillaPropia(ctx context.Context, actor dominio.A
 		}
 
 		var cliente dominio.Cliente
-		err = tx.Where("id = ? AND entrenador_id = ?", clienteID, actor.EntrenadorID).First(&cliente).Error
+		err = tx.Where("id = ? AND entrenador_id = ? AND modalidad_entrenamiento = ?", clienteID, actor.EntrenadorID, dominio.ModalidadGuiada).First(&cliente).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return dominio.ErrClienteInvalido
 		}
