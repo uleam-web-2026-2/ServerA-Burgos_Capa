@@ -1,0 +1,183 @@
+package aplicacion
+
+import (
+	"context"
+	"errors"
+	"strings"
+
+	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/gymcoach/dominio"
+)
+
+// RepositorioEntrenamiento abstrae la persistencia de ejercicios, asignaciones y resultados.
+type RepositorioEntrenamiento interface {
+	ListarEjercicios(ctx context.Context, categoria, nivel string) ([]dominio.Ejercicio, error)
+	CrearEjercicio(ctx context.Context, ejercicio *dominio.Ejercicio) error
+	ListarEjerciciosRutina(ctx context.Context, rutinaID uint) ([]dominio.RutinaEjercicio, error)
+	ExisteEjercicio(ctx context.Context, ejercicioID uint) (bool, error)
+	AsignarEjercicioRutina(ctx context.Context, asignacion *dominio.RutinaEjercicio) error
+	ExisteRutinaDeCliente(ctx context.Context, rutinaID, clienteID uint) (bool, error)
+	ExisteAsignacionEnRutina(ctx context.Context, asignacionID, rutinaID uint) (bool, error)
+	RegistrarResultado(ctx context.Context, resultado *dominio.ResultadoEntrenamiento) error
+	ListarProgresoCliente(ctx context.Context, clienteID uint) ([]dominio.ResultadoEntrenamiento, error)
+}
+
+type CatalogoEjerciciosExterno interface {
+	Buscar(ctx context.Context, consulta string) ([]EjercicioExterno, error)
+	Obtener(ctx context.Context, id string) (EjercicioExterno, error)
+}
+
+type EjercicioExterno struct {
+	ID          string `json:"id"`
+	Nombre      string `json:"nombre"`
+	Descripcion string `json:"descripcion"`
+	Categoria   string `json:"categoria"`
+	Guia        string `json:"guia"`
+	Musculos    string `json:"musculos"`
+	Equipo      string `json:"equipo"`
+	Fuente      string `json:"fuente"`
+	Licencia    string `json:"licencia"`
+	Autor       string `json:"autor"`
+	URLLicencia string `json:"url_licencia"`
+	URLFuente   string `json:"url_fuente"`
+}
+
+var ErrCatalogoExternoNoConfigurado = errors.New("catálogo externo no configurado")
+var ErrEjercicioExternoNoEncontrado = errors.New("ejercicio externo no encontrado")
+
+// ServicioEntrenamiento coordina catálogo de ejercicios, planificación y resultados.
+type ServicioEntrenamiento struct {
+	repositorio RepositorioEntrenamiento
+	catalogo    CatalogoEjerciciosExterno
+}
+
+func NuevoServicioEntrenamiento(repositorio RepositorioEntrenamiento, catalogo CatalogoEjerciciosExterno) *ServicioEntrenamiento {
+	return &ServicioEntrenamiento{repositorio: repositorio, catalogo: catalogo}
+}
+
+func (s *ServicioEntrenamiento) ListarEjercicios(ctx context.Context, categoria, nivel string) ([]dominio.Ejercicio, error) {
+	return s.repositorio.ListarEjercicios(ctx, strings.TrimSpace(categoria), strings.TrimSpace(nivel))
+}
+
+func (s *ServicioEntrenamiento) CrearEjercicio(ctx context.Context, entrada EjercicioEntrada) (dominio.Ejercicio, error) {
+	ejercicio := dominio.Ejercicio{
+		Nombre:      strings.TrimSpace(entrada.Nombre),
+		Descripcion: strings.TrimSpace(entrada.Descripcion),
+		Categoria:   strings.TrimSpace(entrada.Categoria),
+		Nivel:       strings.TrimSpace(entrada.Nivel),
+		VideoURL:    strings.TrimSpace(entrada.VideoURL),
+		Guia:        strings.TrimSpace(entrada.Guia),
+	}
+	if err := s.repositorio.CrearEjercicio(ctx, &ejercicio); err != nil {
+		return dominio.Ejercicio{}, err
+	}
+	return ejercicio, nil
+}
+
+func (s *ServicioEntrenamiento) BuscarEjerciciosExternos(ctx context.Context, consulta string) ([]EjercicioExterno, error) {
+	if s.catalogo == nil {
+		return nil, ErrCatalogoExternoNoConfigurado
+	}
+	return s.catalogo.Buscar(ctx, strings.TrimSpace(consulta))
+}
+
+func (s *ServicioEntrenamiento) ImportarEjercicioExterno(ctx context.Context, id string) (dominio.Ejercicio, error) {
+	if s.catalogo == nil {
+		return dominio.Ejercicio{}, ErrCatalogoExternoNoConfigurado
+	}
+	externo, err := s.catalogo.Obtener(ctx, strings.TrimSpace(id))
+	if err != nil {
+		return dominio.Ejercicio{}, err
+	}
+	if externo.ID == "" || externo.Nombre == "" || externo.Guia == "" {
+		return dominio.Ejercicio{}, errors.New("el ejercicio externo no contiene los datos requeridos")
+	}
+
+	fuente, fuenteID := externo.Fuente, externo.ID
+	descripcion := strings.TrimSpace(externo.Descripcion)
+	if externo.Musculos != "" {
+		descripcion = strings.TrimSpace(strings.Join([]string{descripcion, "Músculos objetivo: " + externo.Musculos}, "\n"))
+	}
+	if externo.Equipo != "" {
+		descripcion = strings.TrimSpace(strings.Join([]string{descripcion, "Equipamiento: " + externo.Equipo}, "\n"))
+	}
+	ejercicio := dominio.Ejercicio{
+		Nombre:      externo.Nombre,
+		Descripcion: descripcion,
+		Categoria:   externo.Categoria,
+		Nivel:       "principiante",
+		Guia:        externo.Guia,
+		Fuente:      &fuente,
+		FuenteID:    &fuenteID,
+		Licencia:    externo.Licencia,
+		AutorFuente: externo.Autor,
+		URLLicencia: externo.URLLicencia,
+		URLFuente:   externo.URLFuente,
+	}
+	if err := s.repositorio.CrearEjercicio(ctx, &ejercicio); err != nil {
+		return dominio.Ejercicio{}, err
+	}
+	return ejercicio, nil
+}
+
+func (s *ServicioEntrenamiento) ListarEjerciciosRutina(ctx context.Context, rutinaID uint) ([]dominio.RutinaEjercicio, error) {
+	return s.repositorio.ListarEjerciciosRutina(ctx, rutinaID)
+}
+
+func (s *ServicioEntrenamiento) AsignarEjercicioRutina(ctx context.Context, rutinaID uint, entrada RutinaEjercicioEntrada) (dominio.RutinaEjercicio, error) {
+	existe, err := s.repositorio.ExisteEjercicio(ctx, entrada.EjercicioID)
+	if err != nil {
+		return dominio.RutinaEjercicio{}, err
+	}
+	if !existe {
+		return dominio.RutinaEjercicio{}, dominio.ErrEjercicioInvalido
+	}
+	asignacion := dominio.RutinaEjercicio{
+		RutinaID:     rutinaID,
+		EjercicioID:  entrada.EjercicioID,
+		Dia:          entrada.Dia,
+		Series:       entrada.Series,
+		Repeticiones: entrada.Repeticiones,
+		RangoRPE:     strings.TrimSpace(entrada.RangoRPE),
+		DescansoSeg:  entrada.DescansoSeg,
+		Notas:        strings.TrimSpace(entrada.Notas),
+	}
+	if err := s.repositorio.AsignarEjercicioRutina(ctx, &asignacion); err != nil {
+		return dominio.RutinaEjercicio{}, err
+	}
+	return asignacion, nil
+}
+
+func (s *ServicioEntrenamiento) RegistrarResultado(ctx context.Context, rutinaID, clienteID uint, entrada ResultadoEntrenamientoEntrada) (dominio.ResultadoEntrenamiento, error) {
+	perteneceRutina, err := s.repositorio.ExisteRutinaDeCliente(ctx, rutinaID, clienteID)
+	if err != nil {
+		return dominio.ResultadoEntrenamiento{}, err
+	}
+	if !perteneceRutina {
+		return dominio.ResultadoEntrenamiento{}, dominio.ErrRutinaNoEncontrada
+	}
+	perteneceAsignacion, err := s.repositorio.ExisteAsignacionEnRutina(ctx, entrada.RutinaEjercicioID, rutinaID)
+	if err != nil {
+		return dominio.ResultadoEntrenamiento{}, err
+	}
+	if !perteneceAsignacion {
+		return dominio.ResultadoEntrenamiento{}, dominio.ErrAsignacionInvalida
+	}
+	resultado := dominio.ResultadoEntrenamiento{
+		RutinaEjercicioID: entrada.RutinaEjercicioID,
+		ClienteID:         clienteID,
+		SeriesCompletadas: entrada.SeriesCompletadas,
+		Repeticiones:      entrada.Repeticiones,
+		PesoKg:            entrada.PesoKg,
+		RPE:               entrada.RPE,
+		Sensacion:         strings.TrimSpace(entrada.Sensacion),
+		Notas:             strings.TrimSpace(entrada.Notas),
+	}
+	if err := s.repositorio.RegistrarResultado(ctx, &resultado); err != nil {
+		return dominio.ResultadoEntrenamiento{}, err
+	}
+	return resultado, nil
+}
+
+func (s *ServicioEntrenamiento) ListarProgresoCliente(ctx context.Context, clienteID uint) ([]dominio.ResultadoEntrenamiento, error) {
+	return s.repositorio.ListarProgresoCliente(ctx, clienteID)
+}

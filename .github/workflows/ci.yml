@@ -18,13 +18,14 @@ jobs:
           node-version: 22
 
       - name: Validar contrato OpenAPI
-        run: npx --yes @redocly/cli@1.34.24 lint docs/openapi.yaml --format=stylish
+        run: npx --yes @redocly/cli@1.34.24 lint backend/docs/openapi.yaml --format=stylish
 
       - uses: actions/setup-go@v5
         with:
           go-version: 1.27.4
 
       - name: Verificación y pruebas
+        working-directory: backend
         run: |
           if [ -f go.mod ]; then
             if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
@@ -51,7 +52,7 @@ jobs:
           fi
 
       - name: Verificar microservicio de pagos
-        working-directory: pagos
+        working-directory: backend/pagos
         run: |
           go vet ./...
           go test ./...

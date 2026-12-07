@@ -1,0 +1,65 @@
+# Preparacion solamente: aplicar el Blueprint crea servicios y puede generar cargos.
+# API y consumidor de pagos usan el plan minimo de pago; revisar costos antes de aplicar.
+# No se declaran ni crean recursos de PostgreSQL o Redis.
+services:
+  - type: web
+    name: gymcoach-api
+    runtime: go
+    plan: 0.5c-512mb
+    rootDir: backend
+    buildCommand: go build -o gymcoach-api .
+    startCommand: ./gymcoach-api
+    healthCheckPath: /salud
+    autoDeployTrigger: "off"
+    envVars:
+      - key: GO_VERSION
+        value: 1.27.4
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: CLAVE_FIRMA
+        sync: false
+      - key: ORIGEN_FRONT
+        sync: false
+      - key: PROXIES_CONFIABLES
+        sync: false
+      - key: EJECUTAR_MIGRACIONES
+        value: "0"
+      - key: CARGAR_DATOS_DEMO
+        value: "0"
+      - key: IA_PROVEEDOR
+        value: simulado
+
+  - type: worker
+    name: gymcoach-pagos
+    runtime: go
+    plan: 0.5c-512mb
+    rootDir: backend/pagos
+    buildCommand: go build -o gymcoach-pagos .
+    startCommand: ./gymcoach-pagos
+    autoDeployTrigger: "off"
+    envVars:
+      - key: GO_VERSION
+        value: 1.27.4
+      - key: PAGOS_DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: EJECUTAR_MIGRACIONES
+        value: "0"
+
+  - type: web
+    name: gymcoach-frontend
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    autoDeployTrigger: "off"
+    envVars:
+      - key: VITE_API_URL
+        sync: false
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html

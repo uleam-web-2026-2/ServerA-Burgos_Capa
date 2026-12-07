@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" fill="#edf3ee"/>
+  <circle cx="1010" cy="125" r="240" fill="#dce9de"/>
+  <circle cx="1010" cy="125" r="170" fill="none" stroke="#bfd3c3" stroke-width="2"/>
+  <rect x="98" y="126" width="66" height="66" rx="22" fill="#2e7158"/>
+  <path d="M137 139h14v11h-14c-9 0-15 6-15 15s6 14 15 14c4 0 7-1 9-2v-8h-10v-10h23v23c-5 5-13 8-22 8-18 0-30-10-30-25s12-26 30-26Z" fill="#fff"/>
+  <circle cx="155" cy="180" r="5" fill="#e98d5d"/>
+  <text x="188" y="174" fill="#17241f" font-family="Arial, sans-serif" font-size="35" font-weight="700">gymcoach</text>
+  <text x="100" y="304" fill="#17241f" font-family="Arial, sans-serif" font-size="66" font-weight="700">Entrena con</text>
+  <text x="100" y="382" fill="#2e7158" font-family="Arial, sans-serif" font-size="66" font-weight="700">intención.</text>
+  <text x="104" y="443" fill="#6f7a72" font-family="Arial, sans-serif" font-size="25">Rutinas, progreso y acompañamiento en un solo lugar.</text>
+  <rect x="100" y="505" width="165" height="5" rx="2.5" fill="#e98d5d"/>
+</svg>

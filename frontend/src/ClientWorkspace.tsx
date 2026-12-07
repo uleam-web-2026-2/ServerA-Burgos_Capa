@@ -1,0 +1,592 @@
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { apiRequest, type EjercicioRutina, type OrdenPago, type Rutina, type SessionProfile, useApiData } from './api'
+import { PaymentsPage } from './ClientPayments'
+import { GymAssistant } from './GymAssistant'
+import {
+  CheckCircleIcon,
+  ClipboardIcon,
+  ClockIcon,
+  DumbbellIcon,
+  ExternalLinkIcon,
+  PauseIcon,
+  PlayIcon,
+  RefreshIcon,
+  SparklesIcon,
+  TimerIcon,
+  VideoIcon,
+} from './icons'
+import { ConfirmDialog, EmptyState, ErrorState, LoadingState, PageHeading, SkeletonCards, StatusPill } from './ui'
+
+export type ClientSection = 'overview' | 'routines' | 'payments' | 'assistant'
+
+const rpeDescriptions: Record<number, string> = {
+  1: 'Muy suave',
+  2: 'Ligero',
+  3: 'Cómodo',
+  4: 'Moderado bajo',
+  5: 'Moderado',
+  6: 'Exigente (4 RIR)',
+  7: 'Fuerte (3 RIR)',
+  8: 'Muy fuerte (2 RIR)',
+  9: 'Casi al límite (1 RIR)',
+  10: 'Esfuerzo máximo',
+}
+
+export function ClientWorkspace({
+  section,
+  token,
+  profile,
+  liveRevision = 0,
+  onNavigate,
+}: {
+  section: ClientSection
+  token: string
+  profile: SessionProfile
+  liveRevision?: number
+  onNavigate?: (section: ClientSection) => void
+}) {
+  switch (section) {
+    case 'routines':
+      return <ClientRoutinesPage token={token} liveRevision={liveRevision} />
+    case 'payments':
+      return <PaymentsPage token={token} liveRevision={liveRevision} />
+    case 'assistant':
+      return <GymAssistant token={token} role="cliente" />
+    default:
+      return <ClientOverview token={token} profile={profile} liveRevision={liveRevision} onNavigate={onNavigate} />
+  }
+}
+
+function ClientOverview({
+  token,
+  profile,
+  liveRevision,
+  onNavigate,
+}: {
+  token: string
+  profile: SessionProfile
+  liveRevision: number
+  onNavigate?: (section: ClientSection) => void
+}) {
+  const routines = useApiData<Rutina[]>('/mis/rutinas', token, liveRevision)
+  const orders = useApiData<OrdenPago[]>('/ordenes-pago', token, liveRevision)
+  const activeCoupon = sessionStorage.getItem('gymcoach-coupon') || 'GYM20'
+
+  const stats = useMemo(() => {
+    const list = routines.data ?? []
+    return {
+      total: list.length,
+      inProgress: list.filter((r) => r.estado === 'en_progreso').length,
+      completed: list.filter((r) => r.estado === 'completada').length,
+      pendingOrders: orders.data?.filter((o) => o.estado === 'pendiente').length ?? 0,
+    }
+  }, [routines.data, orders.data])
+
+  const focusRoutine = useMemo(() => {
+    const list = routines.data ?? []
+    return list.find((r) => r.estado === 'en_progreso') ?? list.find((r) => r.estado === 'pendiente') ?? list[0] ?? null
+  }, [routines.data])
+
+  return (
+    <>
+      <PageHeading
+        eyebrow="TU ENTRENAMIENTO"
+        title={`¡Hola, ${profile.nombre}!`}
+        description="Revisa tu rutina activa, controla tus descansos en sala y registra cada serie realizada."
+      />
+      {(routines.loading || orders.loading) && !routines.data && <SkeletonCards count={3} />}
+      {(routines.error || orders.error) && (
+        <ErrorState
+          error={routines.error || orders.error}
+          onRetry={() => {
+            routines.reload()
+            orders.reload()
+          }}
+        />
+      )}
+
+      <div className="metric-grid metric-grid-four">
+        <MetricCard label="Rutinas asignadas" value={routines.data ? stats.total : '—'} icon={<ClipboardIcon size={17} />} detail="Tu plan personal" />
+        <MetricCard label="En progreso" value={routines.data ? stats.inProgress : '—'} icon={<DumbbellIcon size={17} />} detail="Sesiones activas" />
+        <MetricCard label="Completadas" value={routines.data ? stats.completed : '—'} icon={<CheckCircleIcon size={17} />} detail="Constancia acumulada" />
+        <MetricCard label="Pagos pendientes" value={orders.data ? stats.pendingOrders : '—'} icon={<ClockIcon size={17} />} detail={`Cupón: ${activeCoupon}`} />
+      </div>
+
+      <section className="panel welcome-panel client-welcome">
+        <div>
+          <span className="eyebrow">{focusRoutine ? 'TU SIGUIENTE SESIÓN' : 'UN PASO A LA VEZ'}</span>
+          <h2>{focusRoutine ? focusRoutine.titulo : 'Tu progreso se construye sesión a sesión.'}</h2>
+          <p>
+            {focusRoutine
+              ? `${focusRoutine.dias_semana} días/semana · ${focusRoutine.descripcion}`
+              : 'Consulta tu rutina, registra cómo te fue y mantén tu información al día.'}
+          </p>
+          {onNavigate && (
+            <div className="quick-actions">
+              <button type="button" className="button button-primary button-small" onClick={() => onNavigate('routines')}>
+                <DumbbellIcon size={14} /> {focusRoutine ? 'Ir a entrenar' : 'Ver mis rutinas'}
+              </button>
+              <button type="button" className="button button-quiet button-small" onClick={() => onNavigate('payments')}>
+                Revisar pagos
+              </button>
+              <button type="button" className="button button-quiet button-small" onClick={() => onNavigate('assistant')}>
+                <SparklesIcon size={14} /> Preguntar al Asistente IA
+              </button>
+            </div>
+          )}
+        </div>
+        <div className="welcome-stamp">GC<span>+</span></div>
+      </section>
+
+      <section className="panel">
+        <div className="panel-heading">
+          <div><span className="eyebrow">TU PLAN</span><h2>Rutinas recientes</h2></div>
+          {onNavigate && routines.data && routines.data.length > 0 && (
+            <button type="button" className="text-button" onClick={() => onNavigate('routines')}>Abrir todas →</button>
+          )}
+        </div>
+        {routines.data?.length ? (
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Rutina</th><th>Frecuencia</th><th>Estado</th></tr></thead>
+              <tbody>
+                {routines.data.slice(0, 5).map((routine) => (
+                  <tr key={routine.id}>
+                    <td><strong>{routine.titulo}</strong></td>
+                    <td>{routine.dias_semana} días/semana</td>
+                    <td><StatusPill value={routine.estado} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : !routines.loading && (
+          <EmptyState title="Aún no tienes una rutina" description="Cuando tu entrenador asigne un plan, lo encontrarás aquí." />
+        )}
+      </section>
+    </>
+  )
+}
+
+function MetricCard({ label, value, icon, detail }: { label: string; value: string | number; icon: ReactNode; detail: string }) {
+  return (
+    <article className="metric-card">
+      <div className="metric-top"><span>{label}</span><span className="metric-icon">{icon}</span></div>
+      <strong>{value}</strong>
+      <small>{detail}</small>
+    </article>
+  )
+}
+
+function ClientRoutinesPage({ token, liveRevision }: { token: string; liveRevision: number }) {
+  const routines = useApiData<Rutina[]>('/mis/rutinas', token, liveRevision)
+  const [statusFilter, setStatusFilter] = useState('')
+  const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [completeTarget, setCompleteTarget] = useState<Rutina | null>(null)
+  const [actionError, setActionError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [busyId, setBusyId] = useState<number | null>(null)
+
+  const filteredRoutines = useMemo(() => {
+    const list = routines.data ?? []
+    if (!statusFilter) return list
+    return list.filter((item) => item.estado === statusFilter)
+  }, [routines.data, statusFilter])
+
+  async function applyStateChange(routine: Rutina, next: 'en_progreso' | 'completada') {
+    setBusyId(routine.id)
+    setActionError('')
+    setNotice('')
+    try {
+      await apiRequest(`/rutinas/${routine.id}`, { token, method: 'PATCH', body: { estado: next } })
+      setNotice(`La rutina "${routine.titulo}" ahora está ${next.replace(/_/g, ' ')}.`)
+      setCompleteTarget(null)
+      routines.reload()
+    } catch (reason) {
+      setActionError(reason instanceof Error ? reason.message : 'No se pudo actualizar el estado.')
+      setCompleteTarget(null)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  function handleStateButton(routine: Rutina) {
+    if (routine.estado === 'pendiente') {
+      void applyStateChange(routine, 'en_progreso')
+    } else if (routine.estado === 'en_progreso') {
+      setCompleteTarget(routine)
+    }
+  }
+
+  return (
+    <>
+      <PageHeading
+        eyebrow="PLAN PERSONAL"
+        title="Mis rutinas"
+        description="Organiza tu entrenamiento por día, controla el descanso con el cronómetro integrado y registra tus cargas."
+      />
+      {actionError && <div className="alert alert-error" role="alert">{actionError}</div>}
+      {notice && <div className="alert alert-success" role="status">{notice}</div>}
+
+      <div className="filter-bar">
+        <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label="Filtrar mis rutinas por estado">
+          <option value="">Todas las rutinas</option>
+          <option value="pendiente">Pendientes</option>
+          <option value="en_progreso">En progreso</option>
+          <option value="completada">Completadas</option>
+        </select>
+      </div>
+
+      {routines.loading && <LoadingState />}
+      {routines.error && <ErrorState error={routines.error} onRetry={() => routines.reload()} />}
+      {filteredRoutines.length === 0 && !routines.loading && (
+        <EmptyState
+          title={statusFilter ? 'Sin rutinas en ese estado' : 'Todavía no hay rutinas asignadas'}
+          description={statusFilter ? 'Prueba cambiando el filtro seleccionado.' : 'Tu entrenador aparecerá aquí cuando prepare tu plan.'}
+        />
+      )}
+
+      <div className="routine-grid client-routine-grid">
+        {filteredRoutines.map((routine) => (
+          <article className={`routine-card ${selectedId === routine.id ? 'routine-selected' : ''}`} key={routine.id}>
+            <div className="routine-card-head">
+              <span className="routine-symbol"><ClipboardIcon size={16} /></span>
+              <StatusPill value={routine.estado} />
+            </div>
+            <h3>{routine.titulo}</h3>
+            <p>{routine.descripcion}</p>
+            <div className="routine-meta">
+              <span>{routine.dias_semana} días/semana</span>
+              {routine.cliente?.nombre && <span>{routine.cliente.nombre}</span>}
+            </div>
+            <div className="card-actions">
+              <button
+                type="button"
+                className="button button-small button-quiet"
+                onClick={() => setSelectedId(selectedId === routine.id ? null : routine.id)}
+              >
+                {selectedId === routine.id ? 'Cerrar entrenamiento' : 'Entrenar / Ver plan'}
+              </button>
+              {routine.estado !== 'completada' && (
+                <button
+                  type="button"
+                  className="button button-small button-primary"
+                  disabled={busyId === routine.id}
+                  onClick={() => handleStateButton(routine)}
+                >
+                  {busyId === routine.id ? 'Actualizando…' : routine.estado === 'pendiente' ? 'Iniciar rutina' : 'Completar rutina'}
+                </button>
+              )}
+            </div>
+            {selectedId === routine.id && <RoutineDetails routine={routine} token={token} />}
+          </article>
+        ))}
+      </div>
+
+      <ConfirmDialog
+        open={Boolean(completeTarget)}
+        title="Completar rutina"
+        description={completeTarget ? `¿Ya terminaste la rutina "${completeTarget.titulo}"? Al marcarla como completada se notificará a tu entrenador.` : ''}
+        confirmLabel="Sí, completar rutina"
+        busy={Boolean(completeTarget && busyId === completeTarget.id)}
+        onCancel={() => setCompleteTarget(null)}
+        onConfirm={() => {
+          if (completeTarget) void applyStateChange(completeTarget, 'completada')
+        }}
+      />
+    </>
+  )
+}
+
+function RoutineDetails({ routine, token }: { routine: Rutina; token: string }) {
+  const exercises = useApiData<EjercicioRutina[]>(`/rutinas/${routine.id}/ejercicios`, token)
+  const [activeDay, setActiveDay] = useState<number | 'all'>('all')
+  const dayTabs = useMemo(() => Array.from({ length: routine.dias_semana }, (_, i) => i + 1), [routine.dias_semana])
+
+  const visibleExercises = useMemo(() => {
+    const list = exercises.data ?? []
+    if (activeDay === 'all') return list
+    return list.filter((item) => item.dia === activeDay)
+  }, [exercises.data, activeDay])
+
+  return (
+    <div className="assignment-panel client-plan">
+      <div className="day-tabs" role="tablist" aria-label="Días de entrenamiento">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeDay === 'all'}
+          className={`day-tab ${activeDay === 'all' ? 'day-tab-active' : ''}`}
+          onClick={() => setActiveDay('all')}
+        >
+          Todos ({exercises.data?.length ?? 0})
+        </button>
+        {dayTabs.map((day) => {
+          const count = exercises.data?.filter((item) => item.dia === day).length ?? 0
+          return (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeDay === day}
+              key={day}
+              className={`day-tab ${activeDay === day ? 'day-tab-active' : ''}`}
+              onClick={() => setActiveDay(day)}
+            >
+              Día {day} ({count})
+            </button>
+          )
+        })}
+      </div>
+
+      <h4>Plan de ejercicios</h4>
+      {exercises.loading && <LoadingState label="Cargando rutina…" />}
+      {exercises.error && <ErrorState error={exercises.error} onRetry={() => exercises.reload()} />}
+      {visibleExercises.length === 0 && !exercises.loading && (
+        <p className="muted-copy">
+          {activeDay === 'all' ? 'Tu entrenador todavía no agregó ejercicios.' : `No hay ejercicios asignados para el Día ${activeDay}.`}
+        </p>
+      )}
+      <div className="client-exercise-list">
+        {visibleExercises.map((item) => (
+          <ClientExercise key={item.id} item={item} routineId={routine.id} token={token} />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function ClientExercise({ item, routineId, token }: { item: EjercicioRutina; routineId: number; token: string }) {
+  const [showForm, setShowForm] = useState(false)
+  const [showGuide, setShowGuide] = useState(false)
+  const [seriesDone, setSeriesDone] = useState(item.series)
+  const [repsDone, setRepsDone] = useState(item.repeticiones)
+  const [weightKg, setWeightKg] = useState(0)
+  const [rpe, setRpe] = useState(7)
+  const [feeling, setFeeling] = useState<'bien' | 'regular' | 'dificil'>('bien')
+  const [notes, setNotes] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+  const [autoTimerTrigger, setAutoTimerTrigger] = useState(0)
+
+  async function saveResult(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+    setSuccess('')
+    try {
+      await apiRequest(`/rutinas/${routineId}/resultados`, {
+        token,
+        method: 'POST',
+        body: {
+          rutina_ejercicio_id: item.id,
+          series_completadas: seriesDone,
+          repeticiones: repsDone,
+          peso_kg: weightKg,
+          rpe,
+          sensacion: feeling,
+          notas: notes.trim(),
+        },
+      })
+      setNotes('')
+      setSuccess('Sesión registrada. ¡Buen trabajo!')
+      if (item.descanso_seg > 0) setAutoTimerTrigger((c) => c + 1)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'No se pudo registrar la sesión.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <article className="client-exercise">
+      <div className="client-exercise-top">
+        <div>
+          <span className="eyebrow">DÍA {item.dia}{item.ejercicio ? ` · ${item.ejercicio.categoria}` : ''}</span>
+          <h5>{item.ejercicio?.nombre ?? `Ejercicio #${item.ejercicio_id}`}</h5>
+        </div>
+        <span className="exercise-prescription">{item.series} × {item.repeticiones}</span>
+      </div>
+
+      <div className="meta-pills">
+        <span className="meta-pill">RPE objetivo {item.rango_rpe}</span>
+        <span className="meta-pill">Descanso {item.descanso_seg} s</span>
+        {item.ejercicio?.nivel && <span className="meta-pill">{item.ejercicio.nivel}</span>}
+      </div>
+
+      {item.notas && <small className="block-note">Indicaciones: {item.notas}</small>}
+
+      <div className="exercise-inline-tools">
+        {item.ejercicio && (
+          <button type="button" className="text-button" onClick={() => setShowGuide(!showGuide)}>
+            {showGuide ? 'Ocultar técnica' : 'Ver guía técnica'}
+          </button>
+        )}
+        {item.ejercicio?.video_url && (
+          <a className="inline-video-link" href={item.ejercicio.video_url} target="_blank" rel="noreferrer">
+            <VideoIcon size={13} /> Ver video <ExternalLinkIcon size={11} />
+          </a>
+        )}
+        <button type="button" className="text-button record-inline-btn" onClick={() => setShowForm(!showForm)}>
+          {showForm ? 'Cerrar registro' : 'Registrar serie →'}
+        </button>
+      </div>
+
+      {showGuide && item.ejercicio && (
+        <div className="guide-drawer">
+          <strong>Guía de ejecución</strong>
+          <p>{item.ejercicio.guia || item.ejercicio.descripcion}</p>
+        </div>
+      )}
+
+      {item.descanso_seg > 0 && (
+        <RestTimer defaultSeconds={item.descanso_seg} autoStartSignal={autoTimerTrigger} />
+      )}
+
+      {showForm && (
+        <form className="form-grid compact-form result-form" onSubmit={saveResult}>
+          <label>
+            Series completadas
+            <div className="stepper-input">
+              <button type="button" className="stepper-btn" onClick={() => setSeriesDone((v) => Math.max(0, v - 1))} aria-label="Restar serie">−</button>
+              <input type="number" min="0" value={seriesDone} onChange={(e) => setSeriesDone(Math.max(0, Number(e.target.value)))} required />
+              <button type="button" className="stepper-btn" onClick={() => setSeriesDone((v) => v + 1)} aria-label="Sumar serie">+</button>
+            </div>
+          </label>
+
+          <label>
+            Repeticiones
+            <div className="stepper-input">
+              <button type="button" className="stepper-btn" onClick={() => setRepsDone((v) => Math.max(0, v - 1))} aria-label="Restar repetición">−</button>
+              <input type="number" min="0" value={repsDone} onChange={(e) => setRepsDone(Math.max(0, Number(e.target.value)))} required />
+              <button type="button" className="stepper-btn" onClick={() => setRepsDone((v) => v + 1)} aria-label="Sumar repetición">+</button>
+            </div>
+          </label>
+
+          <label className="span-two">
+            Peso (kg)
+            <div className="stepper-input">
+              <button type="button" className="stepper-btn" onClick={() => setWeightKg((v) => Math.max(0, Number((v - 2.5).toFixed(1))))}>−2.5</button>
+              <input type="number" min="0" step="0.1" value={weightKg} onChange={(e) => setWeightKg(Math.max(0, Number(e.target.value)))} required />
+              <button type="button" className="stepper-btn" onClick={() => setWeightKg((v) => Number((v + 2.5).toFixed(1)))}>+2.5</button>
+            </div>
+          </label>
+
+          <div className="span-two">
+            <span className="field-label-inline">RPE percibido: <strong>{rpe}/10 · {rpeDescriptions[rpe]}</strong></span>
+            <div className="rpe-grid" role="radiogroup" aria-label="Escala RPE">
+              {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((level) => (
+                <button
+                  type="button"
+                  key={level}
+                  className={`rpe-pill ${rpe === level ? 'rpe-pill-active' : ''}`}
+                  onClick={() => setRpe(level)}
+                >
+                  {level}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="span-two">
+            <span className="field-label-inline">Sensación general</span>
+            <div className="feeling-selector" role="radiogroup" aria-label="Sensación del ejercicio">
+              {([
+                { id: 'bien', label: 'Bien' },
+                { id: 'regular', label: 'Regular' },
+                { id: 'dificil', label: 'Difícil' },
+              ] as const).map((option) => (
+                <button
+                  type="button"
+                  key={option.id}
+                  className={`feeling-choice ${feeling === option.id ? `feeling-choice-${option.id}` : ''}`}
+                  onClick={() => setFeeling(option.id)}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <label className="span-two">
+            Notas <span className="optional">(opcional)</span>
+            <input value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} placeholder="Ej. última serie sólida, subir 2.5 kg próxima sesión" />
+          </label>
+
+          {error && <div className="span-two"><div className="alert alert-error" role="alert">{error}</div></div>}
+          {success && <div className="span-two"><div className="alert alert-success" role="status">{success}</div></div>}
+
+          <div className="span-two">
+            <button type="submit" className="button button-primary button-small" disabled={busy}>
+              {busy ? 'Guardando…' : 'Guardar resultado'}
+            </button>
+          </div>
+        </form>
+      )}
+    </article>
+  )
+}
+
+function RestTimer({ defaultSeconds, autoStartSignal }: { defaultSeconds: number; autoStartSignal: number }) {
+  const [secondsLeft, setSecondsLeft] = useState(defaultSeconds)
+  const [running, setRunning] = useState(false)
+  const [lastTrigger, setLastTrigger] = useState(0)
+
+  if (autoStartSignal !== lastTrigger) {
+    setLastTrigger(autoStartSignal)
+    setSecondsLeft(defaultSeconds)
+    setRunning(true)
+  }
+
+  useEffect(() => {
+    if (!running) return
+    const timer = window.setInterval(() => {
+      setSecondsLeft((prev) => {
+        if (prev <= 1) {
+          setRunning(false)
+          return 0
+        }
+        return prev - 1
+      })
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [running])
+
+  const mins = Math.floor(secondsLeft / 60)
+  const secs = String(secondsLeft % 60).padStart(2, '0')
+  const finished = secondsLeft === 0
+
+  return (
+    <div className={`rest-timer ${running ? 'rest-timer-active' : ''} ${finished ? 'rest-timer-done' : ''}`}>
+      <div className="rest-timer-info">
+        <TimerIcon size={15} />
+        <span>Descanso: <strong>{mins}:{secs}</strong></span>
+        {finished && <small>¡Listo para la siguiente serie!</small>}
+      </div>
+      <div className="rest-timer-actions">
+        <button
+          type="button"
+          className="mini-chip"
+          onClick={() => {
+            if (secondsLeft === 0) setSecondsLeft(defaultSeconds)
+            setRunning((r) => !r)
+          }}
+        >
+          {running ? <><PauseIcon size={11} /> Pausar</> : <><PlayIcon size={11} /> Iniciar</>}
+        </button>
+        <button type="button" className="mini-chip" onClick={() => setSecondsLeft((s) => s + 15)}>+15s</button>
+        <button
+          type="button"
+          className="mini-chip"
+          onClick={() => {
+            setRunning(false)
+            setSecondsLeft(defaultSeconds)
+          }}
+          title="Reiniciar descanso"
+        >
+          <RefreshIcon size={11} />
+        </button>
+      </div>
+    </div>
+  )
+}
