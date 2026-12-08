@@ -45,6 +45,7 @@ const clientLinks: { id: ClientSection; label: string; shortLabel: string; icon:
   { id: 'overview', label: 'Mi espacio', shortLabel: 'Inicio', icon: <HomeIcon size={18} /> },
   { id: 'today', label: 'Entrenar hoy', shortLabel: 'Entrenar', icon: <DumbbellIcon size={18} /> },
   { id: 'routines', label: 'Mis rutinas', shortLabel: 'Rutinas', icon: <DumbbellIcon size={18} /> },
+  { id: 'library', label: 'Biblioteca de ejercicios', shortLabel: 'Ejercicios', icon: <ClipboardIcon size={18} /> },
   { id: 'progress', label: 'Mi progreso', shortLabel: 'Progreso', icon: <ChartIcon size={18} /> },
   { id: 'wellness', label: 'Salud y nutrición', shortLabel: 'Salud', icon: <SparklesIcon size={18} /> },
   { id: 'payments', label: 'Pagos', shortLabel: 'Pagos', icon: <CardIcon size={18} /> },
@@ -196,11 +197,11 @@ export function Workspace({
       </main>
 
       <nav className="mobile-bottom-nav" aria-label="Navegación móvil">
-        {links.map((link) => (
+        {links.filter((link) => link.id !== 'library').map((link) => (
           <button
             type="button"
             key={link.id}
-            className={`mobile-nav-item ${section === link.id ? 'mobile-nav-active' : ''}`}
+            className={`mobile-nav-item ${section === link.id || (section === 'library' && link.id === 'routines') ? 'mobile-nav-active' : ''}`}
             aria-current={section === link.id ? 'page' : undefined}
             onClick={() => setSection(link.id)}
           >

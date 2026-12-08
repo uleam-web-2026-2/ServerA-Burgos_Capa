@@ -43,12 +43,13 @@ function readDraft(storageKey: string): WorkoutDraft | null {
   }
 }
 
-export function WorkoutToday({ token, userId, initialRoutineId, onRoutines, onProgress }: {
+export function WorkoutToday({ token, userId, initialRoutineId, onRoutines, onProgress, onLibrary }: {
   token: string
   userId: number
   initialRoutineId?: number
   onRoutines: () => void
   onProgress: () => void
+  onLibrary: () => void
 }) {
   const storageKey = `gymcoach-active-workout:${userId}`
   const [draft, setDraft] = useState(() => readDraft(storageKey))
@@ -147,7 +148,8 @@ export function WorkoutToday({ token, userId, initialRoutineId, onRoutines, onPr
 
   return (
     <>
-      <PageHeading eyebrow="SESIÓN DE GIMNASIO" title="Entrenar hoy" description="Elige una rutina, registra tus series y guarda el entrenamiento." />
+      <PageHeading eyebrow="SESIÓN DE GIMNASIO" title="Entrenar hoy" description="Elige una rutina, registra tus series y guarda el entrenamiento."
+        action={<button type="button" className="button button-quiet" onClick={onLibrary}>Biblioteca de ejercicios</button>} />
       {error && <div className="alert alert-error" role="alert">{error}</div>}
       {saved && <section className="panel" role="status">
         <h2>Sesión guardada</h2>

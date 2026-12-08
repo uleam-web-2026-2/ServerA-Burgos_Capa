@@ -4,7 +4,9 @@ import { PaymentsPage } from './ClientPayments'
 import { ClientWellnessPage } from './ClientWellness'
 import { GymAssistant } from './GymAssistant'
 import { WorkoutToday } from './WorkoutToday'
-import { ExerciseGuide } from './ExerciseGuide'
+import { ExerciseLibrary } from './ExerciseLibrary'
+import { ExerciseGuide, ExerciseGuideContent } from './ExerciseGuide'
+import { techniqueVideo } from './exerciseMedia'
 import { catalogOptions, exerciseEquipment, usesEquipment } from './exerciseCatalog'
 import {
   CheckCircleIcon,
@@ -22,7 +24,7 @@ import {
 } from './icons'
 import { ConfirmDialog, EmptyState, ErrorState, LoadingState, PageHeading, SkeletonCards, StatusPill } from './ui'
 
-export type ClientSection = 'overview' | 'today' | 'routines' | 'progress' | 'wellness' | 'payments' | 'assistant'
+export type ClientSection = 'overview' | 'today' | 'routines' | 'library' | 'progress' | 'wellness' | 'payments' | 'assistant'
 
 const rpeDescriptions: Record<number, string> = {
   1: 'Muy suave',
@@ -59,9 +61,12 @@ export function ClientWorkspace({
   switch (section) {
     case 'today':
       return <WorkoutToday token={token} userId={profile.id} initialRoutineId={workoutRoutineId}
-        onRoutines={() => onNavigate?.('routines')} onProgress={() => onNavigate?.('progress')} />
+        onRoutines={() => onNavigate?.('routines')} onProgress={() => onNavigate?.('progress')} onLibrary={() => onNavigate?.('library')} />
     case 'routines':
-      return <ClientRoutinesPage token={token} liveRevision={liveRevision} invitedTrainer={invitedTrainer} onInvitationUsed={onInvitationUsed} onTrain={(id) => onNavigate?.('today', id)} />
+      return <ClientRoutinesPage token={token} liveRevision={liveRevision} invitedTrainer={invitedTrainer} onInvitationUsed={onInvitationUsed}
+        onTrain={(id) => onNavigate?.('today', id)} onLibrary={() => onNavigate?.('library')} />
+    case 'library':
+      return <ExerciseLibrary token={token} userId={profile.id} liveRevision={liveRevision} />
     case 'progress':
       return <ClientProgressPage token={token} liveRevision={liveRevision} />
     case 'wellness':
@@ -197,12 +202,13 @@ function MetricCard({ label, value, icon, detail }: { label: string; value: stri
   )
 }
 
-function ClientRoutinesPage({ token, liveRevision, invitedTrainer, onInvitationUsed, onTrain }: {
+function ClientRoutinesPage({ token, liveRevision, invitedTrainer, onInvitationUsed, onTrain, onLibrary }: {
   token: string
   liveRevision: number
   invitedTrainer?: string
   onInvitationUsed?: () => void
   onTrain: (routineId: number) => void
+  onLibrary: () => void
 }) {
   const routines = useApiData<Rutina[]>('/mis/rutinas', token, liveRevision)
   const profile = useApiData<PerfilBienestar>('/mi/perfil-bienestar', token, liveRevision)
@@ -334,6 +340,7 @@ function ClientRoutinesPage({ token, liveRevision, invitedTrainer, onInvitationU
       <PageHeading
         eyebrow="PLAN PERSONAL"
         title="Mis rutinas"
+        action={<button type="button" className="button button-quiet" onClick={onLibrary}>Biblioteca de ejercicios</button>}
         description="Organiza tu entrenamiento por día, controla el descanso con el cronómetro integrado y registra tus cargas."
       />
       {actionError && <div className="alert alert-error" role="alert">{actionError}</div>}
@@ -930,6 +937,7 @@ function ClientExercise({ item, routineId, token }: { item: EjercicioRutina; rou
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const [autoTimerTrigger, setAutoTimerTrigger] = useState(0)
+  const video = item.ejercicio ? techniqueVideo(item.ejercicio) : null
 
   async function saveResult(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -980,12 +988,12 @@ function ClientExercise({ item, routineId, token }: { item: EjercicioRutina; rou
 
       <div className="exercise-inline-tools">
         {item.ejercicio && (
-          <button type="button" className="text-button" onClick={() => setShowGuide(!showGuide)}>
+          <button type="button" className="text-button" aria-expanded={showGuide} onClick={() => setShowGuide(!showGuide)}>
             {showGuide ? 'Ocultar técnica' : 'Ver guía técnica'}
           </button>
         )}
-        {item.ejercicio?.video_url && (
-          <a className="inline-video-link" href={item.ejercicio.video_url} target="_blank" rel="noreferrer">
+        {video && !showGuide && (
+          <a className="inline-video-link" href={video} target="_blank" rel="noreferrer">
             <VideoIcon size={13} /> Ver video <ExternalLinkIcon size={11} />
           </a>
         )}
@@ -996,8 +1004,7 @@ function ClientExercise({ item, routineId, token }: { item: EjercicioRutina; rou
 
       {showGuide && item.ejercicio && (
         <div className="guide-drawer">
-          <strong>Guía de ejecución</strong>
-          <p>{item.ejercicio.guia || item.ejercicio.descripcion}</p>
+          <ExerciseGuideContent key={item.ejercicio.id} exercise={item.ejercicio} />
         </div>
       )}
 
