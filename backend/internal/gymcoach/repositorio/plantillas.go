@@ -40,7 +40,7 @@ func (r *Plantillas) CrearPlantillaPropia(ctx context.Context, actor dominio.Act
 			ids = append(ids, id)
 		}
 		var ejerciciosEncontrados int64
-		if err := tx.Model(&dominio.Ejercicio{}).Where("id IN ?", ids).Count(&ejerciciosEncontrados).Error; err != nil {
+		if err := tx.Model(&dominio.Ejercicio{}).Where("id IN ? AND cliente_propietario_id IS NULL", ids).Count(&ejerciciosEncontrados).Error; err != nil {
 			return err
 		}
 		if ejerciciosEncontrados != int64(len(ids)) {
@@ -88,12 +88,13 @@ func (r *Plantillas) AsignarPlantillaPropia(ctx context.Context, actor dominio.A
 		}
 
 		rutina = dominio.Rutina{
-			Titulo:      plantilla.Titulo,
-			Descripcion: plantilla.Descripcion,
-			DiasSemana:  plantilla.DiasSemana,
-			Estado:      "pendiente",
-			ClienteID:   cliente.ID,
-			Cliente:     cliente,
+			EntrenadorAutorID: &actor.EntrenadorID,
+			Titulo:            plantilla.Titulo,
+			Descripcion:       plantilla.Descripcion,
+			DiasSemana:        plantilla.DiasSemana,
+			Estado:            "pendiente",
+			ClienteID:         cliente.ID,
+			Cliente:           cliente,
 		}
 		if err := tx.Create(&rutina).Error; err != nil {
 			return err

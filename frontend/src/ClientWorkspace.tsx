@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
-import { apiRequest, type Ejercicio, type EjercicioRutina, type OrdenPago, type PerfilBienestar, type PropuestaRutina, type RespuestaPropuestaRutina, type ResultadoEntrenamiento, type Rutina, type SesionEntrenamiento, type SessionProfile, useApiData } from './api'
+import { apiRequest, type Ejercicio, type EjercicioRutina, type EntrenadorDisponible, type OrdenPago, type PerfilBienestar, type PropuestaRutina, type RespuestaPropuestaRutina, type ResultadoEntrenamiento, type Rutina, type SesionEntrenamiento, type SessionProfile, useApiData } from './api'
 import { PaymentsPage } from './ClientPayments'
 import { ClientWellnessPage } from './ClientWellness'
 import { GymAssistant } from './GymAssistant'
+import { WorkoutToday } from './WorkoutToday'
+import { ExerciseGuide } from './ExerciseGuide'
+import { catalogOptions, exerciseEquipment, usesEquipment } from './exerciseCatalog'
 import {
   CheckCircleIcon,
   ChartIcon,
@@ -19,7 +22,7 @@ import {
 } from './icons'
 import { ConfirmDialog, EmptyState, ErrorState, LoadingState, PageHeading, SkeletonCards, StatusPill } from './ui'
 
-export type ClientSection = 'overview' | 'routines' | 'progress' | 'wellness' | 'payments' | 'assistant'
+export type ClientSection = 'overview' | 'today' | 'routines' | 'progress' | 'wellness' | 'payments' | 'assistant'
 
 const rpeDescriptions: Record<number, string> = {
   1: 'Muy suave',
@@ -40,16 +43,25 @@ export function ClientWorkspace({
   profile,
   liveRevision = 0,
   onNavigate,
+  workoutRoutineId,
+  invitedTrainer,
+  onInvitationUsed,
 }: {
   section: ClientSection
   token: string
   profile: SessionProfile
   liveRevision?: number
-  onNavigate?: (section: ClientSection) => void
+  onNavigate?: (section: ClientSection, routineId?: number) => void
+  workoutRoutineId?: number
+  invitedTrainer?: string
+  onInvitationUsed?: () => void
 }) {
   switch (section) {
+    case 'today':
+      return <WorkoutToday token={token} userId={profile.id} initialRoutineId={workoutRoutineId}
+        onRoutines={() => onNavigate?.('routines')} onProgress={() => onNavigate?.('progress')} />
     case 'routines':
-      return <ClientRoutinesPage token={token} liveRevision={liveRevision} />
+      return <ClientRoutinesPage token={token} liveRevision={liveRevision} invitedTrainer={invitedTrainer} onInvitationUsed={onInvitationUsed} onTrain={(id) => onNavigate?.('today', id)} />
     case 'progress':
       return <ClientProgressPage token={token} liveRevision={liveRevision} />
     case 'wellness':
@@ -72,7 +84,7 @@ function ClientOverview({
   token: string
   profile: SessionProfile
   liveRevision: number
-  onNavigate?: (section: ClientSection) => void
+  onNavigate?: (section: ClientSection, routineId?: number) => void
 }) {
   const routines = useApiData<Rutina[]>('/mis/rutinas', token, liveRevision)
   const orders = useApiData<OrdenPago[]>('/ordenes-pago', token, liveRevision)
@@ -90,7 +102,8 @@ function ClientOverview({
 
   const focusRoutine = useMemo(() => {
     const list = routines.data ?? []
-    return list.find((r) => r.estado === 'en_progreso') ?? list.find((r) => r.estado === 'pendiente') ?? list[0] ?? null
+    const ready = list.filter((r) => r.dias_con_ejercicios?.length)
+    return ready.find((r) => r.estado === 'en_progreso') ?? ready.find((r) => r.estado === 'pendiente') ?? ready[0] ?? null
   }, [routines.data])
 
   return (
@@ -111,26 +124,19 @@ function ClientOverview({
         />
       )}
 
-      <div className="metric-grid metric-grid-four">
-        <MetricCard label="Rutinas asignadas" value={routines.data ? stats.total : '—'} icon={<ClipboardIcon size={17} />} detail="Tu plan personal" />
-        <MetricCard label="En progreso" value={routines.data ? stats.inProgress : '—'} icon={<DumbbellIcon size={17} />} detail="Sesiones activas" />
-        <MetricCard label="Completadas" value={routines.data ? stats.completed : '—'} icon={<CheckCircleIcon size={17} />} detail="Constancia acumulada" />
-        <MetricCard label="Pagos pendientes" value={orders.data ? stats.pendingOrders : '—'} icon={<ClockIcon size={17} />} detail={`Cupón: ${activeCoupon}`} />
-      </div>
-
       <section className="panel welcome-panel client-welcome">
         <div>
-          <span className="eyebrow">{focusRoutine ? 'TU SIGUIENTE SESIÓN' : 'UN PASO A LA VEZ'}</span>
-          <h2>{focusRoutine ? focusRoutine.titulo : 'Tu progreso se construye sesión a sesión.'}</h2>
+          {focusRoutine && <span className="eyebrow">Siguiente entrenamiento</span>}
+          <h2>{focusRoutine ? focusRoutine.titulo : 'Prepara tu próximo entrenamiento'}</h2>
           <p>
             {focusRoutine
               ? `${focusRoutine.dias_semana} días/semana · ${focusRoutine.descripcion}`
-              : 'Consulta tu rutina, registra cómo te fue y mantén tu información al día.'}
+              : 'Abre Mis rutinas para armar un plan o revisar el que te asignó tu entrenador.'}
           </p>
           {onNavigate && (
             <div className="quick-actions">
-              <button type="button" className="button button-primary button-small" onClick={() => onNavigate('routines')}>
-                <DumbbellIcon size={14} /> {focusRoutine ? 'Ir a entrenar' : 'Ver mis rutinas'}
+              <button type="button" className="button button-primary button-small" onClick={() => onNavigate(focusRoutine ? 'today' : 'routines', focusRoutine?.id)}>
+                <DumbbellIcon size={14} /> {focusRoutine ? 'Entrenar hoy' : 'Ver mis rutinas'}
               </button>
               <button type="button" className="button button-quiet button-small" onClick={() => onNavigate('payments')}>
                 Revisar pagos
@@ -141,8 +147,15 @@ function ClientOverview({
             </div>
           )}
         </div>
-        <div className="welcome-stamp">GC<span>+</span></div>
+        <div className="welcome-symbol" aria-hidden="true"><DumbbellIcon size={74} /></div>
       </section>
+
+      <div className="metric-grid metric-grid-four">
+        <MetricCard label="Rutinas asignadas" value={routines.data ? stats.total : '—'} icon={<ClipboardIcon size={17} />} detail="Tu plan personal" />
+        <MetricCard label="En progreso" value={routines.data ? stats.inProgress : '—'} icon={<DumbbellIcon size={17} />} detail="Sesiones activas" />
+        <MetricCard label="Completadas" value={routines.data ? stats.completed : '—'} icon={<CheckCircleIcon size={17} />} detail="Constancia acumulada" />
+        <MetricCard label="Pagos pendientes" value={orders.data ? stats.pendingOrders : '—'} icon={<ClockIcon size={17} />} detail={`Cupón: ${activeCoupon}`} />
+      </div>
 
       <section className="panel">
         <div className="panel-heading">
@@ -184,10 +197,17 @@ function MetricCard({ label, value, icon, detail }: { label: string; value: stri
   )
 }
 
-function ClientRoutinesPage({ token, liveRevision }: { token: string; liveRevision: number }) {
+function ClientRoutinesPage({ token, liveRevision, invitedTrainer, onInvitationUsed, onTrain }: {
+  token: string
+  liveRevision: number
+  invitedTrainer?: string
+  onInvitationUsed?: () => void
+  onTrain: (routineId: number) => void
+}) {
   const routines = useApiData<Rutina[]>('/mis/rutinas', token, liveRevision)
   const profile = useApiData<PerfilBienestar>('/mi/perfil-bienestar', token, liveRevision)
   const [statusFilter, setStatusFilter] = useState('')
+  const [routineSearch, setRoutineSearch] = useState('')
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [completeTarget, setCompleteTarget] = useState<Rutina | null>(null)
   const [actionError, setActionError] = useState('')
@@ -202,13 +222,17 @@ function ClientRoutinesPage({ token, liveRevision }: { token: string; liveRevisi
   const [proposal, setProposal] = useState<PropuestaRutina | null>(null)
   const [generatingProposal, setGeneratingProposal] = useState(false)
   const [applyingProposal, setApplyingProposal] = useState(false)
+  const [changingMode, setChangingMode] = useState(Boolean(invitedTrainer))
   const proposalObjectiveValue = proposalObjective || profile.data?.objetivo || ''
+  const autonomous = profile.data?.modalidad_entrenamiento === 'autonomo'
 
   const filteredRoutines = useMemo(() => {
-    const list = routines.data ?? []
-    if (!statusFilter) return list
-    return list.filter((item) => item.estado === statusFilter)
-  }, [routines.data, statusFilter])
+    const query = routineSearch.trim().toLocaleLowerCase('es')
+    return (routines.data ?? []).filter((item) =>
+      (!statusFilter || item.estado === statusFilter) &&
+      (!query || [item.titulo, item.descripcion].some((value) => value.toLocaleLowerCase('es').includes(query))),
+    )
+  }, [routines.data, statusFilter, routineSearch])
 
   async function applyStateChange(routine: Rutina, next: 'en_progreso' | 'completada') {
     setBusyId(routine.id)
@@ -316,6 +340,13 @@ function ClientRoutinesPage({ token, liveRevision }: { token: string; liveRevisi
       {notice && <div className="alert alert-success" role="status">{notice}</div>}
 
       <div className="filter-bar">
+        <input
+          type="search"
+          aria-label="Buscar mis rutinas"
+          placeholder="Buscar por título o descripción"
+          value={routineSearch}
+          onChange={(event) => setRoutineSearch(event.target.value)}
+        />
         <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label="Filtrar mis rutinas por estado">
           <option value="">Todas las rutinas</option>
           <option value="pendiente">Pendientes</option>
@@ -324,8 +355,40 @@ function ClientRoutinesPage({ token, liveRevision }: { token: string; liveRevisi
         </select>
       </div>
 
-      {profile.data?.modalidad_entrenamiento === 'autonomo' && (
+      {profile.data && (
         <section className="panel wellness-panel">
+          <div className="panel-heading">
+            <div>
+              <h2>{autonomous ? 'Por mi cuenta' : 'Con entrenador'}</h2>
+              <p className="muted-copy">{autonomous
+                ? 'Crea tu rutina desde cero o revisa un borrador del asistente. Puedes elegir y agregar tus propios ejercicios.'
+                : 'Tu entrenador prepara las rutinas. Tú puedes seguir el plan y registrar tus resultados. Para armar tus propias rutinas, elige entrenar por tu cuenta.'}</p>
+            </div>
+          </div>
+          <div className="card-actions">
+            {autonomous && <a className="button button-primary button-small" href="#crear-rutina-personal">Crear mi rutina</a>}
+            {autonomous && <a className="button button-quiet button-small" href="#propuesta-rutina-personal">Pedir un plan a la IA</a>}
+            {!changingMode && <button type="button" className="button button-quiet button-small" onClick={() => setChangingMode(true)}>Cambiar modalidad</button>}
+          </div>
+          {changingMode && <TrainingModeForm
+            token={token}
+            profile={profile.data}
+            invitedTrainer={invitedTrainer}
+            onCancel={() => { setChangingMode(false); onInvitationUsed?.() }}
+            onSaved={() => {
+              setChangingMode(false)
+              onInvitationUsed?.()
+              setProposal(null)
+              setNotice('Modalidad actualizada.')
+              profile.reload()
+              routines.reload()
+            }}
+          />}
+        </section>
+      )}
+
+      {autonomous && (
+        <section className="panel wellness-panel" id="propuesta-rutina-personal">
           <div className="panel-heading">
             <div><span className="eyebrow">ASISTENTE DE PLANIFICACIÓN</span><h2>Proponer rutina con IA</h2></div>
           </div>
@@ -375,8 +438,8 @@ function ClientRoutinesPage({ token, liveRevision }: { token: string; liveRevisi
         </section>
       )}
 
-      {profile.data?.modalidad_entrenamiento === 'autonomo' && (
-        <section className="panel wellness-panel">
+      {autonomous && (
+        <section className="panel wellness-panel" id="crear-rutina-personal">
           <div className="panel-heading">
             <div><span className="eyebrow">PLAN AUTÓNOMO</span><h2>Crear una rutina</h2></div>
           </div>
@@ -405,12 +468,12 @@ function ClientRoutinesPage({ token, liveRevision }: { token: string; liveRevisi
       {routines.loading && <LoadingState />}
       {profile.error && <ErrorState error={profile.error} onRetry={() => profile.reload()} />}
       {routines.error && <ErrorState error={routines.error} onRetry={() => routines.reload()} />}
-      {filteredRoutines.length === 0 && !routines.loading && (
+      {filteredRoutines.length === 0 && !routines.loading && !routines.error && (
         <EmptyState
-          title={statusFilter ? 'Sin rutinas en ese estado' : 'Todavía no hay rutinas asignadas'}
-          description={statusFilter
-            ? 'Prueba cambiando el filtro seleccionado.'
-            : profile.data?.modalidad_entrenamiento === 'autonomo'
+          title={statusFilter || routineSearch.trim() ? 'No se encontraron rutinas' : 'Todavía no hay rutinas asignadas'}
+          description={statusFilter || routineSearch.trim()
+            ? 'Prueba cambiando la búsqueda o el filtro de estado.'
+            : autonomous
               ? 'Crea tu rutina autónoma en el formulario de arriba.'
               : 'Tu entrenador aparecerá aquí cuando prepare tu plan.'}
         />
@@ -427,15 +490,18 @@ function ClientRoutinesPage({ token, liveRevision }: { token: string; liveRevisi
             <p>{routine.descripcion}</p>
             <div className="routine-meta">
               <span>{routine.dias_semana} días/semana</span>
-              {routine.cliente?.nombre && <span>{routine.cliente.nombre}</span>}
+              <span>{routine.entrenador_autor_id ? 'Plan de entrenador' : 'Rutina personal'}</span>
             </div>
             <div className="card-actions">
+              <button type="button" className="button button-small button-primary" onClick={() => onTrain(routine.id)}>
+                {routine.estado === 'completada' ? 'Repetir rutina' : 'Entrenar hoy'}
+              </button>
               <button
                 type="button"
                 className="button button-small button-quiet"
                 onClick={() => setSelectedId(selectedId === routine.id ? null : routine.id)}
               >
-                {selectedId === routine.id ? 'Cerrar entrenamiento' : 'Entrenar / Ver plan'}
+                {selectedId === routine.id ? 'Cerrar plan' : autonomous && !routine.entrenador_autor_id && routine.estado !== 'completada' ? 'Ver plan y agregar ejercicios' : 'Ver plan'}
               </button>
               {routine.estado !== 'completada' && (
                 <button
@@ -452,7 +518,7 @@ function ClientRoutinesPage({ token, liveRevision }: { token: string; liveRevisi
               <RoutineDetails
                 routine={routine}
                 token={token}
-                editable={profile.data?.modalidad_entrenamiento === 'autonomo' && routine.estado === 'pendiente'}
+                editable={autonomous && !routine.entrenador_autor_id && routine.estado !== 'completada'}
               />
             )}
           </article>
@@ -474,11 +540,79 @@ function ClientRoutinesPage({ token, liveRevision }: { token: string; liveRevisi
   )
 }
 
+function TrainingModeForm({ token, profile, invitedTrainer, onCancel, onSaved }: {
+  token: string
+  profile: PerfilBienestar
+  invitedTrainer?: string
+  onCancel: () => void
+  onSaved: () => void
+}) {
+  const [mode, setMode] = useState<PerfilBienestar['modalidad_entrenamiento']>(invitedTrainer ? 'guiado' : profile.modalidad_entrenamiento)
+  const [trainer, setTrainer] = useState(invitedTrainer || String(profile.entrenador_id ?? ''))
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const trainers = useApiData<EntrenadorDisponible[]>(mode === 'guiado' ? '/entrenadores/disponibles' : null, token)
+  const availableTrainer = trainers.data?.some((item) => String(item.id) === trainer) ?? false
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      await apiRequest('/mi/modalidad', {
+        token,
+        method: 'PATCH',
+        body: { modalidad_entrenamiento: mode, entrenador_id: mode === 'guiado' ? Number(trainer) : 0 },
+      })
+      onSaved()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'No se pudo cambiar la modalidad.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form className="form-grid wellness-form" onSubmit={save}>
+      {error && <div className="alert alert-error span-two" role="alert">{error}</div>}
+      {invitedTrainer && <p className="muted-copy span-two">Recibiste una invitación. Revisa el entrenador y guarda la modalidad para vincular tu cuenta.</p>}
+      <label>¿Cómo quieres entrenar?
+        <select value={mode} disabled={busy} onChange={(event) => setMode(event.target.value as PerfilBienestar['modalidad_entrenamiento'])}>
+          <option value="autonomo">Por mi cuenta, con opción de usar IA</option>
+          <option value="guiado">Con un entrenador</option>
+        </select>
+      </label>
+      {mode === 'guiado' && (
+        <label>Entrenador
+          <select value={availableTrainer ? trainer : ''} disabled={busy || trainers.loading} onChange={(event) => setTrainer(event.target.value)} required>
+            <option value="">{trainers.loading ? 'Cargando…' : 'Escoge un entrenador'}</option>
+            {(trainers.data ?? []).map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}
+          </select>
+        </label>
+      )}
+      {mode === 'guiado' && trainers.error && <div className="span-two"><ErrorState error={trainers.error} onRetry={trainers.reload} /></div>}
+      <div className="card-actions span-two">
+        <button type="button" className="button button-small button-quiet" disabled={busy} onClick={onCancel}>Cancelar</button>
+        <button type="submit" className="button button-small button-primary" disabled={busy || (mode === 'guiado' && (trainers.loading || !availableTrainer || !!trainers.error))}>
+          {busy ? 'Guardando…' : 'Guardar modalidad'}
+        </button>
+      </div>
+    </form>
+  )
+}
+
 function RoutineDetails({ routine, token, editable }: { routine: Rutina; token: string; editable: boolean }) {
   const exercises = useApiData<EjercicioRutina[]>(`/rutinas/${routine.id}/ejercicios`, token)
-  const catalog = useApiData<Ejercicio[]>(editable ? '/ejercicios' : null, token)
+  const catalog = useApiData<Ejercicio[]>(editable ? '/mis/ejercicios' : null, token)
   const [activeDay, setActiveDay] = useState<number | 'all'>('all')
   const [exerciseId, setExerciseId] = useState('')
+  const [catalogSearch, setCatalogSearch] = useState('')
+  const [categoryFilter, setCategoryFilter] = useState('')
+  const [equipmentFilter, setEquipmentFilter] = useState('')
+  const [creatingExercise, setCreatingExercise] = useState(false)
+  const [createdExercise, setCreatedExercise] = useState<Ejercicio | null>(null)
+  const [creationBusy, setCreationBusy] = useState(false)
+  const [creationError, setCreationError] = useState('')
   const [exerciseDay, setExerciseDay] = useState('1')
   const [sets, setSets] = useState('3')
   const [repetitions, setRepetitions] = useState('10')
@@ -488,6 +622,17 @@ function RoutineDetails({ routine, token, editable }: { routine: Rutina; token: 
   const [assignmentError, setAssignmentError] = useState('')
   const [assignmentNotice, setAssignmentNotice] = useState('')
   const dayTabs = useMemo(() => Array.from({ length: routine.dias_semana }, (_, i) => i + 1), [routine.dias_semana])
+  const catalogEntries = catalog.data ?? []
+  const options = createdExercise && !catalogEntries.some((item) => item.id === createdExercise.id)
+    ? [...catalogEntries, createdExercise]
+    : catalogEntries
+  const search = searchableText(catalogSearch.trim())
+  const matches = options.filter((item) =>
+    searchableText(`${item.nombre} ${item.categoria} ${item.equipo ?? ''}`).includes(search) &&
+    (!categoryFilter || searchableText(item.categoria) === searchableText(categoryFilter)) &&
+    usesEquipment(item, equipmentFilter),
+  )
+  const selectedExercise = options.find((item) => String(item.id) === exerciseId)
 
   const visibleExercises = useMemo(() => {
     const list = exercises.data ?? []
@@ -513,6 +658,8 @@ function RoutineDetails({ routine, token, editable }: { routine: Rutina; token: 
           descanso_seg: Number(restSeconds),
         },
       })
+      setActiveDay(Number(exerciseDay))
+      setExerciseId('')
       exercises.reload()
       setAssignmentNotice('Ejercicio agregado a tu rutina.')
     } catch (reason) {
@@ -522,36 +669,120 @@ function RoutineDetails({ routine, token, editable }: { routine: Rutina; token: 
     }
   }
 
+  async function createExercise(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const fields = new FormData(event.currentTarget)
+    setCreationBusy(true)
+    setCreationError('')
+    setAssignmentNotice('')
+    try {
+      const exercise = await apiRequest<Ejercicio>('/mis/ejercicios', {
+        token,
+        method: 'POST',
+        body: {
+          nombre: fields.get('nombre'),
+          categoria: fields.get('categoria'),
+          descripcion: fields.get('descripcion'),
+          guia: fields.get('guia'),
+          nivel: fields.get('nivel'),
+          equipo: String(fields.get('equipo') ?? ''),
+          video_url: String(fields.get('video_url') ?? ''),
+        },
+      })
+      setCreatedExercise(exercise)
+      setExerciseId(String(exercise.id))
+      setCatalogSearch('')
+      setCategoryFilter('')
+      setEquipmentFilter('')
+      setCreatingExercise(false)
+      setAssignmentNotice('Ejercicio guardado en tu catálogo. Elige las series y pulsa Agregar a la rutina.')
+      catalog.reload()
+    } catch (reason) {
+      setCreationError(reason instanceof Error ? reason.message : 'No se pudo crear el ejercicio.')
+    } finally {
+      setCreationBusy(false)
+    }
+  }
+
   return (
     <div className="assignment-panel client-plan">
       <WorkoutSessionTimer routineId={routine.id} token={token} />
       {editable && (
         <section className="wellness-panel">
-          <h4>Agregar ejercicio a tu rutina</h4>
+          <div className="panel-heading">
+            <h4>Agregar ejercicio a tu rutina</h4>
+            {!creatingExercise && (
+              <button type="button" className="button button-small button-quiet" disabled={assignmentBusy} onClick={() => {
+                setCreationError('')
+                setAssignmentError('')
+                setCreatingExercise(true)
+              }}>Crear ejercicio personal</button>
+            )}
+          </div>
           {assignmentError && <div className="alert alert-error" role="alert">{assignmentError}</div>}
           {assignmentNotice && <div className="alert alert-success" role="status">{assignmentNotice}</div>}
           {catalog.error && <ErrorState error={catalog.error} onRetry={() => catalog.reload()} />}
+          {creatingExercise ? (
+            <form className="form-grid wellness-form" onSubmit={createExercise}>
+              {creationError && <div className="alert alert-error span-two" role="alert">{creationError}</div>}
+              <label>Nombre<input name="nombre" maxLength={120} placeholder="Ej. Remo en mi máquina" required /></label>
+              <label>Grupo muscular o categoría<input name="categoria" maxLength={80} placeholder="Ej. Espalda" required /></label>
+              <label>Equipo<input name="equipo" maxLength={160} placeholder="Ej. Mancuernas, Banco" /></label>
+              <label>Vídeo de técnica (opcional)<input name="video_url" type="url" placeholder="https://…" /></label>
+              <label className="span-two">Descripción<input name="descripcion" maxLength={2000} required /></label>
+              <label className="span-two">Cómo se realiza<textarea name="guia" rows={2} maxLength={2000} required /></label>
+              <label>Nivel<select name="nivel"><option value="principiante">Principiante</option><option value="intermedio">Intermedio</option><option value="avanzado">Avanzado</option></select></label>
+              <div className="card-actions span-two">
+                <button type="button" className="button button-small button-quiet" disabled={creationBusy} onClick={() => setCreatingExercise(false)}>Volver al catálogo</button>
+                <button type="submit" className="button button-small button-primary" disabled={creationBusy}>{creationBusy ? 'Guardando…' : 'Guardar y seleccionar'}</button>
+              </div>
+            </form>
+          ) : (
           <form className="form-grid wellness-form" onSubmit={(event) => void addExercise(event)}>
+            <label className="span-two">
+              Buscar en el catálogo
+              <input type="search" value={catalogSearch} onChange={(event) => setCatalogSearch(event.target.value)} placeholder="Nombre, músculo o equipo" />
+            </label>
+            <label>Grupo muscular
+              <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}>
+                <option value="">Todos los grupos</option>
+                {catalogOptions(options.map((item) => item.categoria)).map((item) => <option key={item}>{item}</option>)}
+              </select>
+            </label>
+            <label>Equipo
+              <select value={equipmentFilter} onChange={(event) => setEquipmentFilter(event.target.value)}>
+                <option value="">Cualquier equipo</option>
+                {catalogOptions(options.flatMap(exerciseEquipment)).map((item) => <option key={item}>{item}</option>)}
+              </select>
+            </label>
             <label className="span-two">
               Ejercicio
               <select value={exerciseId} onChange={(event) => setExerciseId(event.target.value)} required>
-                <option value="">Selecciona un ejercicio</option>
-                {(catalog.data ?? []).map((exercise) => (
+                <option value="">{catalog.loading ? 'Cargando catálogo…' : 'Selecciona un ejercicio'}</option>
+                {selectedExercise && !matches.includes(selectedExercise) && (
+                  <option value={selectedExercise.id}>{selectedExercise.nombre} · {selectedExercise.categoria}</option>
+                )}
+                {matches.map((exercise) => (
                   <option key={exercise.id} value={exercise.id}>{exercise.nombre} · {exercise.categoria}</option>
                 ))}
               </select>
             </label>
+            {selectedExercise && <div className="span-two"><ExerciseGuide exercise={selectedExercise} /></div>}
+            {!catalog.loading && !catalog.error && matches.length === 0 && (
+              <p className="muted-copy span-two">{search || categoryFilter || equipmentFilter ? 'No hay ejercicios que coincidan con los filtros.' : 'Todavía no hay ejercicios en el catálogo. Puedes crear uno personal.'}</p>
+            )}
             <label>Día<input type="number" min="1" max={routine.dias_semana} value={exerciseDay} onChange={(event) => setExerciseDay(event.target.value)} required /></label>
             <label>Series<input type="number" min="1" max="20" value={sets} onChange={(event) => setSets(event.target.value)} required /></label>
             <label>Repeticiones<input type="number" min="1" max="100" value={repetitions} onChange={(event) => setRepetitions(event.target.value)} required /></label>
             <label>Rango RPE<input value={rpe} onChange={(event) => setRpe(event.target.value)} maxLength={20} required /></label>
             <label>Descanso (segundos)<input type="number" min="0" max="600" value={restSeconds} onChange={(event) => setRestSeconds(event.target.value)} required /></label>
             <div className="span-two">
-              <button type="submit" className="button button-primary button-small" disabled={assignmentBusy || catalog.loading || (catalog.data?.length ?? 0) === 0}>
-                {assignmentBusy ? 'Agregando…' : 'Agregar ejercicio'}
+              <button type="submit" className="button button-primary button-small" disabled={assignmentBusy || !selectedExercise}>
+                {assignmentBusy ? 'Agregando…' : 'Agregar a la rutina'}
               </button>
             </div>
           </form>
+          )}
         </section>
       )}
       <div className="day-tabs" role="tablist" aria-label="Días de entrenamiento">
@@ -587,7 +818,7 @@ function RoutineDetails({ routine, token, editable }: { routine: Rutina; token: 
       {visibleExercises.length === 0 && !exercises.loading && (
         <p className="muted-copy">
           {activeDay === 'all'
-            ? editable ? 'Agrega ejercicios para comenzar tu rutina.' : 'Tu entrenador todavía no agregó ejercicios.'
+            ? editable ? 'Agrega ejercicios para armar tu rutina.' : 'Esta rutina todavía no tiene ejercicios.'
             : `No hay ejercicios asignados para el Día ${activeDay}.`}
         </p>
       )}
@@ -598,6 +829,10 @@ function RoutineDetails({ routine, token, editable }: { routine: Rutina; token: 
       </div>
     </div>
   )
+}
+
+function searchableText(value: string) {
+  return value.toLocaleLowerCase('es').normalize('NFD').replace(/\p{Diacritic}/gu, '')
 }
 
 function WorkoutSessionTimer({ routineId, token }: { routineId: number; token: string }) {
@@ -631,7 +866,11 @@ function WorkoutSessionTimer({ routineId, token }: { routineId: number; token: s
       const session = await apiRequest<SesionEntrenamiento>('/mi/sesiones', {
         token,
         method: 'POST',
-        body: { rutina_id: routineId, duracion_minutos: durationMinutes },
+        body: {
+          rutina_id: routineId,
+          duracion_minutos: durationMinutes,
+          clave_registro: `cronometro-${routineId}-${startedAt}`,
+        },
       })
       sessionStorage.removeItem(storageKey)
       setStartedAt(null)
@@ -648,7 +887,7 @@ function WorkoutSessionTimer({ routineId, token }: { routineId: number; token: s
       <div>
         <span className="eyebrow">SESIÓN COMPLETA</span>
         <strong className="workout-clock">{elapsedDisplay}</strong>
-        <small>El tiempo se guarda cuando terminas la sesión.</small>
+        <small>Cada sesión se guarda por separado. Puedes volver a usar esta rutina.</small>
       </div>
       <div className="workout-session-actions">
         {startedAt === null ? (
@@ -664,7 +903,7 @@ function WorkoutSessionTimer({ routineId, token }: { routineId: number; token: s
               setError('')
             }}
           >
-            <PlayIcon size={13} /> Iniciar cronómetro
+            <PlayIcon size={13} /> Iniciar otra sesión
           </button>
         ) : (
           <button type="button" className="button button-primary button-small" disabled={busy || elapsedSeconds < 1} onClick={() => void completeSession()}>
@@ -917,6 +1156,11 @@ function RestTimer({ defaultSeconds, autoStartSignal }: { defaultSeconds: number
 function ClientProgressPage({ token, liveRevision }: { token: string; liveRevision: number }) {
   const progress = useApiData<ResultadoEntrenamiento[]>('/mi/progreso', token, liveRevision)
   const sessions = useApiData<SesionEntrenamiento[]>('/mi/sesiones', token, liveRevision)
+  const [exerciseFilter, setExerciseFilter] = useState('')
+  const exerciseOptions = Array.from(new Map((progress.data ?? []).flatMap((result) =>
+    result.ejercicio_id && result.ejercicio_nombre ? [[String(result.ejercicio_id), result.ejercicio_nombre] as const] : [],
+  )).entries()).sort((a, b) => a[1].localeCompare(b[1], 'es'))
+  const visibleResults = (progress.data ?? []).filter((result) => !exerciseFilter || String(result.ejercicio_id) === exerciseFilter)
   const sessionSummary = useMemo(() => {
     const rows = sessions.data ?? []
     return {
@@ -937,7 +1181,7 @@ function ClientProgressPage({ token, liveRevision }: { token: string; liveRevisi
       <section className="panel">
         <div className="panel-heading">
           <div><span className="eyebrow">ENTRENAMIENTOS</span><h2>Historial de sesiones</h2></div>
-          <button type="button" className="button button-dark" onClick={() => progress.reload()} disabled={progress.loading}>
+          <button type="button" className="button button-dark" onClick={() => { sessions.reload(); progress.reload() }} disabled={progress.loading || sessions.loading}>
             <ChartIcon size={15} /> Actualizar
           </button>
         </div>
@@ -950,18 +1194,45 @@ function ClientProgressPage({ token, liveRevision }: { token: string; liveRevisi
         {sessionSummary.estimatedCount > 0 && (
           <p className="muted-copy">Las calorías son una estimación aproximada para sesiones de fuerza, no una medición ni una indicación médica.</p>
         )}
+        {sessions.data && sessions.data.length > 0 && (
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Rutina</th><th>Fecha</th><th>Duración</th></tr></thead>
+              <tbody>
+                {sessions.data.map((session) => (
+                  <tr key={session.id}>
+                    <td><strong>{session.rutina_titulo || 'Sesión libre'}</strong>{session.dia && <small className="block-note">Día {session.dia}</small>}</td>
+                    <td>{session.completada_en ? new Date(session.completada_en).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '—'}</td>
+                    <td>{session.duracion_minutos} min</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
         {progress.loading && <LoadingState label="Cargando tu progreso…" />}
         {progress.error && <ErrorState error={progress.error} onRetry={() => progress.reload()} />}
+        {exerciseOptions.length > 0 && (
+          <div className="filter-bar">
+            <label className="workout-history-filter">Historial por ejercicio
+              <select value={exerciseFilter} onChange={(event) => setExerciseFilter(event.target.value)}>
+                <option value="">Todos los ejercicios</option>
+                {exerciseOptions.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+              </select>
+            </label>
+          </div>
+        )}
         {!progress.loading && !progress.error && progress.data?.length === 0 && (
           <EmptyState title="Aún no tienes registros" description="Cuando registres una sesión, aparecerá aquí junto con los comentarios de tu entrenador." />
         )}
         <div className="report-grid">
-          {progress.data?.map((result) => (
+          {visibleResults.map((result) => (
             <article className="report-client-block" key={result.id}>
               <div className="report-row">
                 <div>
-                  <strong>{result.created_at ? new Date(result.created_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'Sesión registrada'}</strong>
-                  <small>Ejercicio #{result.rutina_ejercicio_id} · {result.series_completadas} series × {result.repeticiones} reps · {result.peso_kg} kg · RPE {result.rpe}/10</small>
+                  <strong>{result.ejercicio_nombre || 'Ejercicio archivado'}</strong>
+                  <small>{result.created_at ? new Date(result.created_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'Sesión registrada'}</small>
+                  <small>{result.numero_serie ? `Serie ${result.numero_serie}` : `${result.series_completadas} series`} · {result.repeticiones} reps · {result.peso_kg} kg · RPE {result.rpe}/10</small>
                 </div>
               </div>
               {result.notas && <p className="muted-copy">{result.notas}</p>}

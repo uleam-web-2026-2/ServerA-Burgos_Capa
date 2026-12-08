@@ -17,7 +17,7 @@ func (r *Rutinas) ListarRutinas(ctx context.Context, estado string, entrenadorID
 	var rutinas []dominio.Rutina
 	query := r.DB.WithContext(ctx).Preload("Cliente").Order("id ASC")
 	if entrenadorID != 0 {
-		query = query.Where("cliente_id IN (?)",
+		query = query.Where("entrenador_autor_id = ?", entrenadorID).Where("cliente_id IN (?)",
 			r.DB.WithContext(ctx).Table("clientes").Select("id").
 				Where("entrenador_id = ? AND modalidad_entrenamiento = ?", entrenadorID, dominio.ModalidadGuiada))
 	}
@@ -106,8 +106,36 @@ func (r *Rutinas) ListarRutinasPropias(ctx context.Context, actor dominio.Actor,
 	if estado != "" {
 		query = query.Where("rutinas.estado = ?", estado)
 	}
-	err := query.Find(&rutinas).Error
-	return rutinas, err
+	if err := query.Find(&rutinas).Error; err != nil {
+		return nil, err
+	}
+	if actor.Rol == dominio.RolCliente && len(rutinas) > 0 {
+		ids := make([]uint, 0, len(rutinas))
+		for _, rutina := range rutinas {
+			ids = append(ids, rutina.ID)
+		}
+		var filas []struct {
+			RutinaID uint
+			Dia      int
+		}
+		err := r.DB.WithContext(ctx).Model(&dominio.RutinaEjercicio{}).
+			Distinct("rutina_id", "dia").Where("rutina_id IN ?", ids).Order("dia ASC").Scan(&filas).Error
+		if err != nil {
+			return nil, err
+		}
+		dias := make(map[uint][]int, len(rutinas))
+		for _, fila := range filas {
+			dias[fila.RutinaID] = append(dias[fila.RutinaID], fila.Dia)
+		}
+		for i := range rutinas {
+			for _, dia := range dias[rutinas[i].ID] {
+				if dia <= rutinas[i].DiasSemana {
+					rutinas[i].DiasConEjercicios = append(rutinas[i].DiasConEjercicios, dia)
+				}
+			}
+		}
+	}
+	return rutinas, nil
 }
 
 func (r *Rutinas) CrearRutinaPropia(ctx context.Context, actor dominio.Actor, rutina *dominio.Rutina) error {
@@ -158,7 +186,7 @@ func (r *Rutinas) AplicarPropuestaRutina(ctx context.Context, actor dominio.Acto
 			ids = append(ids, id)
 		}
 		var cantidad int64
-		if err := tx.Model(&dominio.Ejercicio{}).Where("id IN ?", ids).Count(&cantidad).Error; err != nil {
+		if err := tx.Model(&dominio.Ejercicio{}).Where("id IN ? AND cliente_propietario_id IS NULL", ids).Count(&cantidad).Error; err != nil {
 			return err
 		}
 		if cantidad != int64(len(ids)) {
@@ -166,6 +194,9 @@ func (r *Rutinas) AplicarPropuestaRutina(ctx context.Context, actor dominio.Acto
 		}
 
 		rutina.ClienteID = cliente.ID
+		if actor.Rol == dominio.RolEntrenador {
+			rutina.EntrenadorAutorID = &actor.EntrenadorID
+		}
 		if err := tx.Create(rutina).Error; err != nil {
 			return err
 		}
@@ -273,7 +304,7 @@ func (r *Rutinas) rutinasDelActor(ctx context.Context, actor dominio.Actor) *gor
 		clientes := r.DB.WithContext(ctx).Model(&dominio.Cliente{}).
 			Select("id").
 			Where("entrenador_id = ? AND modalidad_entrenamiento = ?", actor.EntrenadorID, dominio.ModalidadGuiada)
-		return query.Where("rutinas.cliente_id IN (?)", clientes)
+		return query.Where("rutinas.cliente_id IN (?) AND rutinas.entrenador_autor_id = ?", clientes, actor.EntrenadorID)
 	default:
 		return query.Where("1 = 0")
 	}

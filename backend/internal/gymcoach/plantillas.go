@@ -104,5 +104,6 @@ func (m *Manejador) asignarPlantilla(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slog.Info("plantilla_asignada", "usuario", actor.Nombre, "plantilla_id", plantillaID, "cliente_id", entrada.ClienteID, "rutina_id", rutina.ID, "resultado", "creada")
+	m.avisarCliente(rutina.ClienteID, "rutina_asignada", rutina.ID, rutina.Estado)
 	respuesta.Exito(w, http.StatusCreated, aplicacion.RutinaSalidaDesdeDominio(rutina))
 }

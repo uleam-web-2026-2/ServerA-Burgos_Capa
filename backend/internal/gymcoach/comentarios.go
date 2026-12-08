@@ -62,5 +62,6 @@ func (m *Manejador) crearComentarioEntrenador(w http.ResponseWriter, r *http.Req
 		return
 	}
 	slog.Info("comentario_entrenador_creado", "usuario", actor.Nombre, "cliente_id", clienteID, "resultado_id", resultadoID, "comentario_id", comentario.ID, "resultado", "creado")
+	m.avisarCliente(clienteID, "comentario_entrenador", comentario.ID, "nuevo")
 	respuesta.Exito(w, http.StatusCreated, comentario)
 }

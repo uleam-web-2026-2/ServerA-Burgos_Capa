@@ -127,8 +127,10 @@ func TestLecturasDeCatalogoYPlanificacionAceptanAmbosRoles(t *testing.T) {
 }
 
 func TestRutinaVisibleSoloParaSuClienteOEntrenador(t *testing.T) {
+	autor := uint(8)
 	rutina := aplicacion.RutinaSalida{
-		ClienteID: 21,
+		EntrenadorAutorID: &autor,
+		ClienteID:         21,
 		Cliente: &aplicacion.ClienteSalida{
 			ID: 21, EntrenadorID: 8, ModalidadEntrenamiento: dominio.ModalidadGuiada,
 		},
@@ -149,5 +151,9 @@ func TestRutinaVisibleSoloParaSuClienteOEntrenador(t *testing.T) {
 				t.Fatalf("rutinaVisiblePara() = %v; esperado %v", visible, caso.ok)
 			}
 		})
+	}
+	rutina.EntrenadorAutorID = nil
+	if rutinaVisiblePara(rutina, sesion.Sesion{Rol: sesion.RolEntrenador, EntrenadorID: autor}) {
+		t.Fatal("la modalidad guiada no comparte las rutinas personales")
 	}
 }

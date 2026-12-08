@@ -112,6 +112,7 @@ type RutinaActualizacion struct {
 }
 
 type EjercicioEntrada struct {
+	Equipo      string `json:"equipo"`
 	Nombre      string `json:"nombre"`
 	Descripcion string `json:"descripcion"`
 	Categoria   string `json:"categoria"`
@@ -141,23 +142,27 @@ type ResultadoEntrenamientoEntrada struct {
 }
 
 type RutinaSalida struct {
-	ID          uint           `json:"id"`
-	Titulo      string         `json:"titulo"`
-	Descripcion string         `json:"descripcion"`
-	DiasSemana  int            `json:"dias_semana"`
-	Estado      string         `json:"estado"`
-	ClienteID   uint           `json:"cliente_id"`
-	Cliente     *ClienteSalida `json:"cliente,omitempty"`
+	DiasConEjercicios []int          `json:"dias_con_ejercicios,omitempty"`
+	EntrenadorAutorID *uint          `json:"entrenador_autor_id,omitempty"`
+	ID                uint           `json:"id"`
+	Titulo            string         `json:"titulo"`
+	Descripcion       string         `json:"descripcion"`
+	DiasSemana        int            `json:"dias_semana"`
+	Estado            string         `json:"estado"`
+	ClienteID         uint           `json:"cliente_id"`
+	Cliente           *ClienteSalida `json:"cliente,omitempty"`
 }
 
 func RutinaSalidaDesdeDominio(rutina dominio.Rutina) RutinaSalida {
 	salida := RutinaSalida{
-		ID:          rutina.ID,
-		Titulo:      rutina.Titulo,
-		Descripcion: rutina.Descripcion,
-		DiasSemana:  rutina.DiasSemana,
-		Estado:      rutina.Estado,
-		ClienteID:   rutina.ClienteID,
+		DiasConEjercicios: rutina.DiasConEjercicios,
+		EntrenadorAutorID: rutina.EntrenadorAutorID,
+		ID:                rutina.ID,
+		Titulo:            rutina.Titulo,
+		Descripcion:       rutina.Descripcion,
+		DiasSemana:        rutina.DiasSemana,
+		Estado:            rutina.Estado,
+		ClienteID:         rutina.ClienteID,
 	}
 	if rutina.Cliente.ID != 0 || rutina.Cliente.Nombre != "" || rutina.Cliente.Correo != "" || rutina.Cliente.Objetivo != "" {
 		cliente := ClienteSalidaDesdeDominio(rutina.Cliente)

@@ -125,6 +125,29 @@ function TrainerOverview({
         />
       )}
 
+      <div className="panel welcome-panel">
+        <div>
+          <h2>Gestiona tus entrenamientos</h2>
+          {onNavigate && (
+            <div className="quick-actions">
+              <button type="button" className="button button-primary button-small" onClick={() => onNavigate('clients')}>
+                <PlusIcon size={14} /> Gestionar clientes
+              </button>
+              <button type="button" className="button button-quiet button-small" onClick={() => onNavigate('routines')}>
+                <ClipboardIcon size={14} /> Crear rutina
+              </button>
+              <button type="button" className="button button-quiet button-small" onClick={() => onNavigate('exercises')}>
+                <DumbbellIcon size={14} /> Catálogo de ejercicios
+              </button>
+              <button type="button" className="button button-quiet button-small" onClick={() => onNavigate('progress')}>
+                <ChartIcon size={14} /> Ver progreso
+              </button>
+            </div>
+          )}
+        </div>
+        <div className="welcome-symbol" aria-hidden="true"><ClipboardIcon size={74} /></div>
+      </div>
+
       <div className="metric-grid metric-grid-four">
         <MetricCard label="Clientes activos" value={clients.data?.length ?? '—'} icon={<UsersIcon size={17} />} detail="En tu cartera" />
         <MetricCard label="Rutinas totales" value={routines.data?.length ?? '—'} icon={<ClipboardIcon size={17} />} detail="Planes diseñados" />
@@ -150,31 +173,6 @@ function TrainerOverview({
           </div>
         </section>
       )}
-
-      <div className="panel welcome-panel">
-        <div>
-          <span className="eyebrow">ACCESOS RÁPIDOS</span>
-          <h2>El siguiente avance empieza con una buena sesión.</h2>
-          <p>Administra clientes, diseña rutinas por día o consulta sugerencias técnicas con GymCoach AI.</p>
-          {onNavigate && (
-            <div className="quick-actions">
-              <button type="button" className="button button-primary button-small" onClick={() => onNavigate('clients')}>
-                <PlusIcon size={14} /> Nuevo cliente
-              </button>
-              <button type="button" className="button button-quiet button-small" onClick={() => onNavigate('routines')}>
-                <ClipboardIcon size={14} /> Crear rutina
-              </button>
-              <button type="button" className="button button-quiet button-small" onClick={() => onNavigate('exercises')}>
-                <DumbbellIcon size={14} /> Catálogo wger
-              </button>
-              <button type="button" className="button button-quiet button-small" onClick={() => onNavigate('progress')}>
-                <ChartIcon size={14} /> Ver progreso
-              </button>
-            </div>
-          )}
-        </div>
-        <div className="welcome-stamp">GC<span>+</span></div>
-      </div>
 
       <div className="panel">
         <div className="panel-heading">
@@ -229,9 +227,22 @@ function ClientsPage({
 
   const [objectiveInput, setObjectiveInput] = useState('')
   const [selectedClient, setSelectedClient] = useState<Cliente | null>(null)
+  const [editingClient, setEditingClient] = useState(false)
   const [formError, setFormError] = useState('')
   const [success, setSuccess] = useState('')
   const [busy, setBusy] = useState(false)
+  const [inviteMessage, setInviteMessage] = useState('')
+  const trainerId = decodeProfile(token)?.entrenador_id
+  const invitationURL = trainerId ? new URL(`/?entrenador=${trainerId}`, window.location.origin).href : ''
+
+  async function copyInvitation() {
+    try {
+      await navigator.clipboard.writeText(invitationURL)
+      setInviteMessage('Enlace copiado. Envíalo al cliente para que confirme la invitación desde su cuenta.')
+    } catch {
+      setInviteMessage('Selecciona y copia el enlace del campo.')
+    }
+  }
 
   const filteredClients = useMemo(() => {
     const term = search.trim().toLowerCase()
@@ -279,10 +290,22 @@ function ClientsPage({
         title="Clientes"
         description="Administra a las personas que entrenas, consulta sus rutinas y accede a su progreso."
       />
+      {invitationURL && (
+        <section className="panel wellness-panel">
+          <h2>Invitar a un cliente con cuenta</h2>
+          <p className="muted-copy">Comparte tu enlace. El cliente inicia sesión y confirma que quiere entrenar contigo. Entonces aparecerá en tu lista.</p>
+          <div className="wellness-lookup">
+            <label>Enlace de invitación<input type="url" value={invitationURL} readOnly onFocus={(event) => event.target.select()} /></label>
+            <button type="button" className="button button-primary button-small" onClick={() => void copyInvitation()}>Copiar invitación</button>
+          </div>
+          {inviteMessage && <p role="status" className="muted-copy">{inviteMessage}</p>}
+        </section>
+      )}
 
       <div className="split-layout">
         <section className="panel form-panel">
-          <div className="panel-heading"><div><span className="eyebrow">NUEVO PERFIL</span><h2>Agregar cliente</h2></div><span className="panel-index">01</span></div>
+          <div className="panel-heading"><div><h2>Agregar ficha sin cuenta</h2></div></div>
+          <p className="muted-copy">Usa esta ficha para llevar un registro manual. Para que el cliente reciba y registre entrenamientos en la app, comparte la invitación.</p>
           {formError && <div className="alert alert-error" role="alert">{formError}</div>}
           {success && <div className="alert alert-success" role="status">{success}</div>}
           <form className="form-stack" onSubmit={createClient}>
@@ -356,7 +379,7 @@ function ClientsPage({
                 type="button"
                 className={`person-row person-row-button ${selectedClient?.id === client.id ? 'person-row-active' : ''}`}
                 key={client.id}
-                onClick={() => setSelectedClient(client)}
+                onClick={() => { setEditingClient(false); setSelectedClient(client) }}
               >
                 <span className="avatar">{initials(client.nombre)}</span>
                 <div className="person-info">
@@ -395,6 +418,24 @@ function ClientsPage({
                 <div><span className="eyebrow">CORREO</span><p className="detail-copy">{selectedClient.correo}</p></div>
                 <div><span className="eyebrow">OBJETIVO</span><p className="detail-copy">{selectedClient.objetivo}</p></div>
               </div>
+              {editingClient ? (
+                <EditClientForm
+                  key={selectedClient.id}
+                  client={selectedClient}
+                  token={token}
+                  onCancel={() => setEditingClient(false)}
+                  onSaved={(updated) => {
+                    setSelectedClient((current) => current?.id === updated.id ? { ...current, ...updated } : current)
+                    setEditingClient(false)
+                    setSuccess('Ficha del cliente actualizada.')
+                    clients.reload()
+                  }}
+                />
+              ) : (
+                <div>
+                  <button type="button" className="button button-quiet button-small" onClick={() => setEditingClient(true)}>Editar ficha</button>
+                </div>
+              )}
 
               <div>
                 <div className="panel-heading">
@@ -449,6 +490,52 @@ function ClientsPage({
         </div>
       )}
     </>
+  )
+}
+
+function EditClientForm({ client, token, onCancel, onSaved }: {
+  client: Cliente
+  token: string
+  onCancel: () => void
+  onSaved: (client: Cliente) => void
+}) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const fields = new FormData(event.currentTarget)
+    setError('')
+    setBusy(true)
+    try {
+      const updated = await apiRequest<Cliente>(`/clientes/${client.id}`, {
+        token,
+        method: 'PUT',
+        body: {
+          nombre: String(fields.get('nombre') ?? '').trim(),
+          correo: String(fields.get('correo') ?? '').trim(),
+          objetivo: String(fields.get('objetivo') ?? '').trim(),
+        },
+      })
+      onSaved(updated)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'No se pudo actualizar la ficha.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form className="form-stack" onSubmit={save}>
+      {error && <div className="alert alert-error" role="alert">{error}</div>}
+      <label>Nombre completo<input name="nombre" defaultValue={client.nombre} maxLength={120} required disabled={busy} /></label>
+      <label>Correo electrónico<input name="correo" type="email" defaultValue={client.correo} maxLength={254} required disabled={busy} /></label>
+      <label>Objetivo<textarea name="objetivo" defaultValue={client.objetivo} maxLength={300} rows={3} required disabled={busy} /></label>
+      <div className="card-actions">
+        <button type="button" className="button button-quiet button-small" onClick={onCancel} disabled={busy}>Cancelar</button>
+        <button type="submit" className="button button-primary button-small" disabled={busy}>{busy ? 'Guardando…' : 'Guardar cambios'}</button>
+      </div>
+    </form>
   )
 }
 
@@ -523,7 +610,7 @@ function RoutinesPage({
       cliente_id: Number(form.get('cliente_id')),
     }
     try {
-      await apiRequest(editing ? `/rutinas/${editing.id}` : '/rutinas', {
+      const saved = await apiRequest<Rutina>(editing ? `/rutinas/${editing.id}` : '/rutinas', {
         token,
         method: editing ? 'PUT' : 'POST',
         body: routineData,
@@ -532,7 +619,14 @@ function RoutinesPage({
       setPreselectedClient('')
       onClearInitialClient?.()
       target.reset()
-      setNotice(editing ? 'Los cambios de la rutina se guardaron.' : 'La rutina se creó correctamente.')
+      if (!editing) {
+        setStatusFilter('')
+        setClientFilter('')
+        setSelectedId(saved.id)
+        setActiveDay('all')
+        setAssignDay('1')
+      }
+      setNotice(editing ? 'Los cambios de la rutina se guardaron.' : 'Rutina creada. Agrega los ejercicios en su plan por días.')
       routines.reload()
     } catch (reason) {
       setFormError(reason instanceof Error ? reason.message : 'No se pudo guardar la rutina.')

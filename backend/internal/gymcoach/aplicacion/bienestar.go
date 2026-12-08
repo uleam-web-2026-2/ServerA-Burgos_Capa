@@ -11,6 +11,7 @@ import (
 )
 
 var ErrDatosBienestarInvalidos = errors.New("datos de bienestar inválidos")
+var ErrSesionInvalida = errors.New("datos de sesión inválidos")
 
 type DatosBienestarCompartidos struct {
 	Perfil     dominio.PerfilBienestar    `json:"perfil"`
@@ -33,6 +34,30 @@ type RepositorioBienestar interface {
 type ServicioBienestar struct {
 	repositorio RepositorioBienestar
 	ahora       func() time.Time
+}
+
+type ModalidadEntrada struct {
+	ModalidadEntrenamiento string `json:"modalidad_entrenamiento"`
+	EntrenadorID           uint   `json:"entrenador_id"`
+}
+
+type repositorioModalidad interface {
+	CambiarModalidad(context.Context, uint, ModalidadEntrada) (dominio.PerfilBienestar, error)
+}
+
+func (s *ServicioBienestar) CambiarModalidadPropia(ctx context.Context, actor dominio.Actor, entrada ModalidadEntrada) (dominio.PerfilBienestar, error) {
+	if !actorValido(actor, dominio.RolCliente) {
+		return dominio.PerfilBienestar{}, dominio.ErrPermisoDenegado
+	}
+	if (entrada.ModalidadEntrenamiento != dominio.ModalidadGuiada || entrada.EntrenadorID == 0) &&
+		(entrada.ModalidadEntrenamiento != dominio.ModalidadAutonoma || entrada.EntrenadorID != 0) {
+		return dominio.PerfilBienestar{}, ErrDatosBienestarInvalidos
+	}
+	repo, ok := s.repositorio.(repositorioModalidad)
+	if !ok {
+		return dominio.PerfilBienestar{}, errors.New("el repositorio no admite cambios de modalidad")
+	}
+	return repo.CambiarModalidad(ctx, actor.ClienteID, entrada)
 }
 
 func NuevoServicioBienestar(repositorio RepositorioBienestar) *ServicioBienestar {
@@ -156,12 +181,50 @@ func (s *ServicioBienestar) SesionesPropias(ctx context.Context, actor dominio.A
 	return s.repositorio.ListarSesiones(ctx, actor.ClienteID)
 }
 
+type SerieSesionEntrada struct {
+	EjercicioRealizadoID *uint   `json:"ejercicio_realizado_id"`
+	RutinaEjercicioID    uint    `json:"rutina_ejercicio_id"`
+	NumeroSerie          int     `json:"numero_serie"`
+	Repeticiones         int     `json:"repeticiones"`
+	PesoKg               float64 `json:"peso_kg"`
+	RPE                  int     `json:"rpe"`
+}
+
 func (s *ServicioBienestar) RegistrarSesionPropia(ctx context.Context, actor dominio.Actor, sesion dominio.SesionEntrenamiento) (dominio.SesionEntrenamiento, error) {
 	if !actorValido(actor, dominio.RolCliente) {
 		return dominio.SesionEntrenamiento{}, dominio.ErrPermisoDenegado
 	}
 	if sesion.DuracionMinutos < 1 || sesion.DuracionMinutos > 600 {
 		return dominio.SesionEntrenamiento{}, ErrDatosBienestarInvalidos
+	}
+	if sesion.Dia != nil && (sesion.RutinaID == nil || *sesion.Dia < 1 || *sesion.Dia > 7) {
+		return dominio.SesionEntrenamiento{}, ErrSesionInvalida
+	}
+	if sesion.ClaveRegistro != nil {
+		clave := strings.TrimSpace(*sesion.ClaveRegistro)
+		if len(clave) < 12 || len(clave) > 80 {
+			return dominio.SesionEntrenamiento{}, ErrSesionInvalida
+		}
+		sesion.ClaveRegistro = &clave
+	}
+	if len(sesion.SeriesRegistradas) > 500 ||
+		(len(sesion.SeriesRegistradas) > 0 && (sesion.RutinaID == nil || sesion.Dia == nil || sesion.ClaveRegistro == nil)) {
+		return dominio.SesionEntrenamiento{}, ErrSesionInvalida
+	}
+	vistas := make(map[[2]uint]bool)
+	for i := range sesion.SeriesRegistradas {
+		serie := &sesion.SeriesRegistradas[i]
+		if serie.RutinaEjercicioID == 0 || serie.NumeroSerie == nil || *serie.NumeroSerie < 1 || *serie.NumeroSerie > 100 ||
+			serie.Repeticiones < 1 || serie.Repeticiones > 1000 || !numeroEnRango(serie.PesoKg, 0, 1000) || serie.RPE < 1 || serie.RPE > 10 {
+			return dominio.SesionEntrenamiento{}, ErrSesionInvalida
+		}
+		clave := [2]uint{serie.RutinaEjercicioID, uint(*serie.NumeroSerie)}
+		if vistas[clave] {
+			return dominio.SesionEntrenamiento{}, ErrSesionInvalida
+		}
+		vistas[clave] = true
+		serie.ClienteID = actor.ClienteID
+		serie.SeriesCompletadas = 1
 	}
 	sesion.ClienteID = actor.ClienteID
 	sesion.CompletadaEn = s.ahora()

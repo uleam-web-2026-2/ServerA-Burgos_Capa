@@ -17,8 +17,16 @@ type Entrenamiento struct {
 }
 
 func (r *Entrenamiento) ListarEjercicios(ctx context.Context, categoria, nivel string) ([]dominio.Ejercicio, error) {
+	return listarEjercicios(r.DB.WithContext(ctx).Where("cliente_propietario_id IS NULL"), categoria, nivel)
+}
+
+func (r *Entrenamiento) ListarEjerciciosDeCliente(ctx context.Context, clienteID uint, categoria, nivel string) ([]dominio.Ejercicio, error) {
+	return listarEjercicios(r.DB.WithContext(ctx).Where("(cliente_propietario_id IS NULL OR cliente_propietario_id = ?)", clienteID), categoria, nivel)
+}
+
+func listarEjercicios(query *gorm.DB, categoria, nivel string) ([]dominio.Ejercicio, error) {
 	var ejercicios []dominio.Ejercicio
-	query := r.DB.WithContext(ctx).Order("categoria ASC, nombre ASC")
+	query = query.Order("categoria ASC, nombre ASC, id ASC")
 	if categoria != "" {
 		query = query.Where("categoria = ?", categoria)
 	}
@@ -64,8 +72,16 @@ func (r *Entrenamiento) ListarEjerciciosRutina(ctx context.Context, rutinaID uin
 }
 
 func (r *Entrenamiento) ExisteEjercicio(ctx context.Context, ejercicioID uint) (bool, error) {
+	return existeEjercicio(r.DB.WithContext(ctx).Where("cliente_propietario_id IS NULL"), ejercicioID)
+}
+
+func (r *Entrenamiento) ExisteEjercicioDeCliente(ctx context.Context, clienteID, ejercicioID uint) (bool, error) {
+	return existeEjercicio(r.DB.WithContext(ctx).Where("(cliente_propietario_id IS NULL OR cliente_propietario_id = ?)", clienteID), ejercicioID)
+}
+
+func existeEjercicio(query *gorm.DB, ejercicioID uint) (bool, error) {
 	var ejercicio dominio.Ejercicio
-	err := r.DB.WithContext(ctx).First(&ejercicio, ejercicioID).Error
+	err := query.First(&ejercicio, ejercicioID).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return false, nil
 	}
@@ -92,7 +108,7 @@ func (r *Entrenamiento) AsignarEjercicioRutinaAutonoma(ctx context.Context, acto
 			return err
 		}
 		var rutina dominio.Rutina
-		err = tx.Where("id = ? AND cliente_id = ?", asignacion.RutinaID, actor.ClienteID).
+		err = tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND cliente_id = ?", asignacion.RutinaID, actor.ClienteID).
 			First(&rutina).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return dominio.ErrRutinaNoEncontrada
@@ -103,10 +119,15 @@ func (r *Entrenamiento) AsignarEjercicioRutinaAutonoma(ctx context.Context, acto
 		if asignacion.Dia > rutina.DiasSemana {
 			return dominio.ErrDiaRutinaInvalido
 		}
-		if rutina.Estado != "pendiente" {
+		if rutina.EntrenadorAutorID != nil || (rutina.Estado != "pendiente" && rutina.Estado != "en_progreso") {
 			return dominio.ErrRutinaNoEditable
 		}
-		return tx.Create(asignacion).Error
+		err = tx.Create(asignacion).Error
+		var errorSQL interface{ SQLState() string }
+		if errors.As(err, &errorSQL) && errorSQL.SQLState() == "23505" {
+			return dominio.ErrEjercicioYaAsignado
+		}
+		return err
 	})
 }
 
@@ -135,9 +156,40 @@ func (r *Entrenamiento) RegistrarResultado(ctx context.Context, resultado *domin
 }
 
 func (r *Entrenamiento) ListarProgresoCliente(ctx context.Context, clienteID uint) ([]dominio.ResultadoEntrenamiento, error) {
-	var resultados []dominio.ResultadoEntrenamiento
-	err := r.DB.WithContext(ctx).Preload("Comentarios.Entrenador").Where("cliente_id = ?", clienteID).
-		Order("created_at DESC").Find(&resultados).Error
+	return listarResultados(r.DB.WithContext(ctx).Where("resultados_entrenamiento.cliente_id = ?", clienteID))
+}
+
+func resultadosGuiados(query *gorm.DB, entrenadorID uint) *gorm.DB {
+	return query.
+		Joins("JOIN clientes ON clientes.id = resultados_entrenamiento.cliente_id AND clientes.deleted_at IS NULL").
+		Joins("JOIN rutina_ejercicios ON rutina_ejercicios.id = resultados_entrenamiento.rutina_ejercicio_id").
+		Joins("JOIN rutinas ON rutinas.id = rutina_ejercicios.rutina_id AND rutinas.cliente_id = clientes.id").
+		Where("clientes.modalidad_entrenamiento = ? AND clientes.entrenador_id = ? AND rutinas.entrenador_autor_id = ?",
+			dominio.ModalidadGuiada, entrenadorID, entrenadorID)
+}
+
+func (r *Entrenamiento) ListarProgresoGuiado(ctx context.Context, clienteID, entrenadorID uint) ([]dominio.ResultadoEntrenamiento, error) {
+	return listarResultados(resultadosGuiados(r.DB.WithContext(ctx), entrenadorID).
+		Where("resultados_entrenamiento.cliente_id = ?", clienteID))
+}
+
+func listarResultados(query *gorm.DB) ([]dominio.ResultadoEntrenamiento, error) {
+	resultados := make([]dominio.ResultadoEntrenamiento, 0)
+	incluirArchivados := func(tx *gorm.DB) *gorm.DB { return tx.Unscoped() }
+	err := query.Preload("Comentarios.Entrenador").
+		Preload("RutinaEjercicio", incluirArchivados).
+		Preload("RutinaEjercicio.Ejercicio", incluirArchivados).
+		Preload("EjercicioRealizado", incluirArchivados).
+		Order("resultados_entrenamiento.created_at DESC, resultados_entrenamiento.id DESC").
+		Find(&resultados).Error
+	for i := range resultados {
+		resultados[i].EjercicioID = resultados[i].RutinaEjercicio.EjercicioID
+		resultados[i].EjercicioNombre = resultados[i].RutinaEjercicio.Ejercicio.Nombre
+		if realizado := resultados[i].EjercicioRealizado; realizado != nil {
+			resultados[i].EjercicioID = realizado.ID
+			resultados[i].EjercicioNombre = realizado.Nombre
+		}
+	}
 	return resultados, err
 }
 
@@ -148,9 +200,8 @@ func (r *Entrenamiento) CrearComentarioEntrenador(ctx context.Context, actor dom
 	var comentario dominio.ComentarioEntrenamiento
 	err := r.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var resultado dominio.ResultadoEntrenamiento
-		err := tx.Joins("JOIN clientes ON clientes.id = resultados_entrenamiento.cliente_id").
-			Where("resultados_entrenamiento.id = ? AND resultados_entrenamiento.cliente_id = ? AND clientes.entrenador_id = ? AND clientes.modalidad_entrenamiento = ? AND clientes.deleted_at IS NULL",
-				resultadoID, clienteID, actor.EntrenadorID, dominio.ModalidadGuiada).
+		err := resultadosGuiados(tx, actor.EntrenadorID).
+			Where("resultados_entrenamiento.id = ? AND resultados_entrenamiento.cliente_id = ?", resultadoID, clienteID).
 			First(&resultado).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return dominio.ErrResultadoNoEncontrado

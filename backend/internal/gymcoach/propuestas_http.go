@@ -134,6 +134,9 @@ func (m *Manejador) aplicarPropuesta(w http.ResponseWriter, r *http.Request, act
 	case err != nil:
 		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo aplicar la propuesta")
 	default:
+		if actor.Rol == dominio.RolEntrenador {
+			m.avisarCliente(rutina.ClienteID, "rutina_asignada", rutina.ID, rutina.Estado)
+		}
 		respuesta.Exito(w, http.StatusCreated, aplicacion.RutinaSalidaDesdeDominio(rutina))
 	}
 }

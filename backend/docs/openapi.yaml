@@ -117,6 +117,87 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /mi/modalidad:
+    patch:
+      operationId: cambiarMiModalidad
+      summary: Cambia la modalidad de entrenamiento del cliente autenticado
+      description: Al cambiar de modalidad o entrenador se retira el consentimiento previo para compartir datos de bienestar.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [modalidad_entrenamiento]
+              properties:
+                modalidad_entrenamiento:
+                  type: string
+                  enum: [autonomo, guiado]
+                entrenador_id:
+                  type: integer
+                  minimum: 0
+                  description: Identificador obligatorio en el modo guiado. En modo autónomo se omite o se envía cero.
+      responses:
+        "200":
+          description: Modalidad actualizada y perfil devuelto
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaPerfilBienestar"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "422":
+          description: Modalidad o entrenador inválidos
+  /mis/ejercicios:
+    get:
+      operationId: listarMisEjercicios
+      summary: Consulta el catálogo común y los ejercicios personales propios
+      parameters:
+        - name: categoria
+          in: query
+          schema:
+            type: string
+        - name: nivel
+          in: query
+          schema:
+            type: string
+            enum: [principiante, intermedio, avanzado]
+      responses:
+        "200":
+          description: Ejercicios que puede elegir el cliente
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaListaEjercicios"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+    post:
+      operationId: crearMiEjercicio
+      summary: Guarda un ejercicio en el catálogo personal del cliente
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NuevoEjercicio"
+      responses:
+        "201":
+          description: Ejercicio personal guardado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespuestaEjercicio"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "422":
+          description: Datos del ejercicio inválidos
   /mis/rutinas:
     get:
       operationId: listarMisRutinas
@@ -347,7 +428,7 @@ paths:
       - $ref: "#/components/parameters/ID"
     post:
       operationId: asignarEjercicioRutinaAutonoma
-      summary: Agrega un ejercicio a una rutina autónoma propia pendiente
+      summary: Agrega un ejercicio a una rutina autónoma propia pendiente o en progreso
       requestBody:
         required: true
         content:
@@ -372,7 +453,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: La rutina ya no está pendiente
+          description: La rutina está completada o el ejercicio ya está en ese día
           content:
             application/json:
               schema:
@@ -391,6 +472,7 @@ paths:
       parameters:
         - name: estado
           in: query
+          description: Muestra solo clientes con al menos una rutina activa en ese estado e incluye las rutinas que coinciden.
           required: false
           schema:
             $ref: "#/components/schemas/EstadoRutina"
@@ -1048,6 +1130,78 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /mi/sesiones:
+    get:
+      operationId: listarMisSesiones
+      summary: Consulta las sesiones recientes del cliente autenticado
+      responses:
+        "200":
+          description: Hasta 100 sesiones ordenadas por fecha de finalización
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  datos:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/SesionEntrenamiento"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+    post:
+      operationId: registrarMiSesion
+      summary: Guarda una nueva sesión sin cambiar el estado de la rutina
+      description: Una misma clave de registro por cliente devuelve la sesión guardada previamente. Las series y la sesión se escriben juntas.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [duracion_minutos]
+              properties:
+                rutina_id: { type: integer, minimum: 1 }
+                dia: { type: integer, minimum: 1, maximum: 7 }
+                duracion_minutos: { type: integer, minimum: 1, maximum: 600 }
+                clave_registro: { type: string, minLength: 12, maxLength: 80 }
+                series:
+                  type: array
+                  maxItems: 500
+                  description: Si hay series, se requieren rutina, día y clave de registro.
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [rutina_ejercicio_id, numero_serie, repeticiones, peso_kg, rpe]
+                    properties:
+                      rutina_ejercicio_id: { type: integer, minimum: 1 }
+                      numero_serie: { type: integer, minimum: 1, maximum: 100 }
+                      repeticiones: { type: integer, minimum: 1, maximum: 1000 }
+                      peso_kg: { type: number, minimum: 0, maximum: 1000 }
+                      rpe: { type: integer, minimum: 1, maximum: 10 }
+                      ejercicio_realizado_id: { type: integer, minimum: 1 }
+      responses:
+        "201":
+          description: Sesión guardada, con sus series si se enviaron
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  datos:
+                    $ref: "#/components/schemas/SesionEntrenamiento"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          description: Rutina no disponible para este cliente
+        "422":
+          description: Datos de sesión, series o alternativa inválidos
   /mi/progreso:
     get:
       operationId: verMiProgreso
@@ -2027,6 +2181,7 @@ components:
       additionalProperties: false
       required: [nombre, descripcion, categoria, nivel, guia]
       properties:
+        equipo: { type: string, maxLength: 160 }
         nombre:
           type: string
           minLength: 1
@@ -2169,6 +2324,7 @@ components:
       type: object
       required: [id, nombre, descripcion, categoria, nivel, guia]
       properties:
+        equipo: { type: string }
         id:
           type: integer
         nombre:
@@ -2207,10 +2363,31 @@ components:
           type: integer
         notas:
           type: string
+    SesionEntrenamiento:
+      type: object
+      required: [id, cliente_id, duracion_minutos, completada_en]
+      properties:
+        id: { type: integer }
+        cliente_id: { type: integer }
+        rutina_id: { type: integer }
+        rutina_titulo: { type: string }
+        dia: { type: integer }
+        duracion_minutos: { type: integer }
+        calorias_estimadas: { type: number }
+        completada_en: { type: string, format: date-time }
+        series_registradas:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResultadoEntrenamiento"
     ResultadoEntrenamiento:
       type: object
       required: [id, rutina_ejercicio_id, cliente_id, series_completadas, repeticiones, peso_kg, rpe]
       properties:
+        sesion_id: { type: integer }
+        numero_serie: { type: integer }
+        ejercicio_id: { type: integer }
+        ejercicio_realizado_id: { type: integer }
+        ejercicio_nombre: { type: string }
         id:
           type: integer
         rutina_ejercicio_id:
@@ -2366,6 +2543,10 @@ components:
       additionalProperties: false
       required: [id, titulo, descripcion, dias_semana, estado, cliente_id]
       properties:
+        dias_con_ejercicios:
+          type: array
+          description: Días del plan con ejercicios activos, incluidos al listar las rutinas propias del cliente.
+          items: { type: integer, minimum: 1, maximum: 7 }
         id:
           type: integer
         titulo:
@@ -2380,6 +2561,9 @@ components:
           $ref: "#/components/schemas/EstadoRutina"
         cliente_id:
           type: integer
+        entrenador_autor_id:
+          type: integer
+          description: Entrenador que asignó el plan. Se omite para rutinas personales.
         cliente:
           $ref: "#/components/schemas/Cliente"
     RespuestaCliente:

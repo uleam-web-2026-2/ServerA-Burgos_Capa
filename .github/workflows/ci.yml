@@ -17,6 +17,13 @@ jobs:
         with:
           node-version: 22
 
+      - name: Verificar frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+          npm run lint
+
       - name: Validar contrato OpenAPI
         run: npx --yes @redocly/cli@1.34.24 lint backend/docs/openapi.yaml --format=stylish
 
@@ -43,7 +50,7 @@ jobs:
             done <<< "$files"
             if [ "$failed" -ne 0 ]; then exit 1; fi
             go vet ./...
-            go test ./...
+            go test ./... -timeout 120s
             go build ./...
             go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
             "$(go env GOPATH)/bin/govulncheck" ./...
@@ -55,5 +62,5 @@ jobs:
         working-directory: backend/pagos
         run: |
           go vet ./...
-          go test ./...
+          go test ./... -timeout 120s
           go build ./...

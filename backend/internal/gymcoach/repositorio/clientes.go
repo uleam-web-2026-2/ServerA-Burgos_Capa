@@ -6,7 +6,9 @@ import (
 	"fmt"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
+	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/gymcoach/aplicacion"
 	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/gymcoach/dominio"
 )
 
@@ -36,9 +38,11 @@ func (r *Clientes) ListarClientesPorEntrenador(ctx context.Context, entrenadorID
 	query := r.DB.WithContext(ctx).Where("entrenador_id = ? AND modalidad_entrenamiento = ?", entrenadorID, dominio.ModalidadGuiada).
 		Preload("Entrenador")
 	if estado != "" {
-		query = query.Preload("Rutinas", "estado = ?", estado)
+		conRutina := r.DB.WithContext(ctx).Model(&dominio.Rutina{}).Select("1").
+			Where("rutinas.cliente_id = clientes.id AND rutinas.estado = ? AND rutinas.entrenador_autor_id = ?", estado, entrenadorID)
+		query = query.Where("EXISTS (?)", conRutina).Preload("Rutinas", "estado = ? AND entrenador_autor_id = ?", estado, entrenadorID)
 	} else {
-		query = query.Preload("Rutinas")
+		query = query.Preload("Rutinas", "entrenador_autor_id = ?", entrenadorID)
 	}
 	err := query.Order("id ASC").Find(&clientes).Error
 	return clientes, err
@@ -58,7 +62,8 @@ func (r *Clientes) ActualizarClientePropio(ctx context.Context, actor dominio.Ac
 	if !actorValido(actor, dominio.RolEntrenador) {
 		return dominio.Cliente{}, dominio.ErrPermisoDenegado
 	}
-	resultado := r.DB.WithContext(ctx).Model(&dominio.Cliente{}).
+	var cliente dominio.Cliente
+	resultado := r.DB.WithContext(ctx).Model(&cliente).Clauses(clause.Returning{}).
 		Where("id = ? AND entrenador_id = ? AND modalidad_entrenamiento = ?", clienteID, actor.EntrenadorID, dominio.ModalidadGuiada).
 		Updates(map[string]any{
 			"nombre":   cambios.Nombre,
@@ -66,18 +71,15 @@ func (r *Clientes) ActualizarClientePropio(ctx context.Context, actor dominio.Ac
 			"objetivo": cambios.Objetivo,
 		})
 	if resultado.Error != nil {
+		var errorSQL interface{ SQLState() string }
+		if errors.As(resultado.Error, &errorSQL) && errorSQL.SQLState() == "23505" {
+			return dominio.Cliente{}, aplicacion.ErrCorreoClienteDuplicado
+		}
 		return dominio.Cliente{}, fmt.Errorf("%w: %w", dominio.ErrClienteNoGuardado, resultado.Error)
 	}
 	if resultado.RowsAffected == 0 {
 		return dominio.Cliente{}, dominio.ErrClienteInvalido
 	}
 
-	var cliente dominio.Cliente
-	err := r.DB.WithContext(ctx).
-		Where("id = ? AND entrenador_id = ? AND modalidad_entrenamiento = ?", clienteID, actor.EntrenadorID, dominio.ModalidadGuiada).
-		First(&cliente).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return dominio.Cliente{}, dominio.ErrClienteInvalido
-	}
-	return cliente, err
+	return cliente, nil
 }

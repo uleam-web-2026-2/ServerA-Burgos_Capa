@@ -71,8 +71,10 @@ o `ok` y `error` cuando la operación falla. El contrato HTTP está en
 ### Entrenadores
 
 - Administran clientes y sus perfiles.
+- Comparten un enlace de invitación desde Clientes. La cuenta del cliente se vincula cuando la persona confirma la elección del entrenador en Mis rutinas.
 - Crean y editan rutinas, organizadas por días y ejercicios.
 - Consultan progreso e informes de los clientes que tienen asignados.
+- Cada entrenador consulta los planes que asignó y sus resultados mientras el cliente siga vinculado. Las rutinas personales quedan en el espacio del cliente.
 - Consultan estatura, objetivo y mediciones corporales solo si el cliente registra su consentimiento.
 - Pueden buscar ejercicios en wger e importarlos al catálogo local.
 - Reciben avisos de nuevas rutinas según el rol y la suscripción autenticados.
@@ -86,9 +88,10 @@ o `ok` y `error` cuando la operación falla. El contrato HTTP está en
 - Registran estatura, objetivo y mediciones corporales; los datos de grasa corporal y masa muscular se guardan como mediciones declaradas, no se infieren del peso.
 - Pueden retirar el consentimiento de compartir perfil y mediciones con su entrenador; el diario de alimentos no se comparte.
 - En modo autónomo, su perfil y progreso no aparecen en las listas ni informes de entrenadores.
-- En modo autónomo, crean sus propias rutinas y agregan ejercicios del catálogo mientras sigan pendientes.
+- En modo autónomo, crean sus propias rutinas y agregan ejercicios del catálogo común o de su biblioteca personal mientras el plan esté pendiente o en progreso.
 - Registran alimentos manualmente o consultan productos por código de barras en Open Food Facts; pueden revisar y corregir los nutrientes antes de guardar la porción.
 - Cronometran sesiones completas y consultan duración y calorías estimadas. La estimación usa un valor MET de entrenamiento de fuerza y el peso registrado más reciente; no es una medición clínica.
+- En Entrenar hoy, reutilizan cualquier rutina propia, eligen el día y guardan las series de cada sesión. Pueden consultar su último registro, filtrar su historial y sustituir un ejercicio por una opción del mismo grupo muscular durante esa sesión.
 - Consultan y cancelan sus órdenes pendientes de pago.
 
 Las rutinas recorren la máquina de estados `pendiente → en_progreso → completada`. El cliente inicia y completa su rutina. No se permite completar
@@ -115,7 +118,9 @@ principales:
 | `GET/POST /mis/rutinas`             | Consulta rutinas o crea una rutina propia en modo autónomo.                                |
 | `POST /mis/rutinas/propuestas`      | Genera un borrador de rutina autónoma con IA; no se guarda hasta que el cliente lo acepte. |
 | `POST /mis/rutinas/propuestas/aplicar` | Valida y crea atómicamente la propuesta aceptada por el cliente.                        |
-| `POST /mis/rutinas/{id}/ejercicios` | Agrega un ejercicio a una rutina propia autónoma pendiente.                                |
+| `POST /mis/rutinas/{id}/ejercicios` | Agrega un ejercicio a una rutina propia autónoma pendiente o en progreso. |
+| `GET/POST /mis/ejercicios` | Consulta el catálogo común y los ejercicios propios, o guarda un ejercicio personal. |
+| `PATCH /mi/modalidad` | Cambia entre entrenar por cuenta propia o con un entrenador, sin requerir mediciones. |
 | `POST /clientes/{id}/rutinas/propuestas` | Genera un borrador para un cliente guiado del entrenador autenticado.                 |
 | `POST /clientes/{id}/rutinas/propuestas/aplicar` | Aprueba y asigna la propuesta al cliente guiado, validando propiedad y catálogo. |
 | `GET /entrenadores/disponibles`     | Nombres de entrenadores para que el cliente elija el modo guiado.                          |
@@ -301,6 +306,18 @@ También se valida OpenAPI con Redocly usando
 `backend/docs/openapi.yaml`. Los documentos previos registraban como aprobados
 los comandos Go, build/lint frontend y validación Redocly; vuelve a ejecutarlos
 después de cambios antes de una entrega.
+
+El workflow de GitHub Actions ejecuta estas mismas comprobaciones del frontend
+con `npm ci`, `npm run build` y `npm run lint`. Las pruebas Go tienen un límite
+de 120 segundos para que una dependencia o prueba bloqueada produzca un fallo
+visible en CI.
+
+Para validar el recorrido integrado local, inicia primero PostgreSQL y Redis,
+configura `backend/.env` y ejecuta la API y el consumidor de pagos. Después
+ejecuta `backend/pruebas.sh http://localhost:8080` desde un entorno Bash con
+`curl` y `jq`. Este recorrido comprueba autenticación, permisos, creación de
+rutinas, transiciones de estado, actualización y eliminación lógica. No sustituye
+la validación de un despliegue público ni las pruebas con proveedores externos.
 
 El 7 de diciembre de 2026 se corrigió un error de registro: `Manejador.Rutas`
 no asociaba los tokens de sesión al manejador, por lo que un registro válido

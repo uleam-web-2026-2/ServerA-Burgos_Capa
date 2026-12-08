@@ -20,6 +20,7 @@ import (
 )
 
 type Manejador struct {
+	AvisosCliente         aplicacion.Avisador
 	Tokens                *sesion.Tokens
 	ServicioClientes      *aplicacion.ServicioClientes
 	ServicioRutinas       *aplicacion.ServicioRutinas
@@ -37,6 +38,12 @@ type Manejador struct {
 	LimitarPagos          func(http.Handler) http.Handler
 	LimitarAlimentos      func(http.Handler) http.Handler
 	LimitarPropuestasIA   func(http.Handler) http.Handler
+}
+
+func (m *Manejador) avisarCliente(clienteID uint, tipo string, id uint, estado string) {
+	if m.AvisosCliente != nil {
+		m.AvisosCliente.Enviar(clienteID, aplicacion.Aviso{Tipo: tipo, ID: id, Estado: estado})
+	}
 }
 
 const maximoJSONBytes int64 = 1 << 20
@@ -77,6 +84,7 @@ func (m *Manejador) Rutas(r chi.Router, tokens *sesion.Tokens) {
 	soloEntrenador := conSesion.With(sesion.SoloRol(sesion.RolEntrenador))
 	soloEntrenador.Get("/clientes", m.listarClientes)
 	soloEntrenador.Post("/clientes", m.crearCliente)
+	soloEntrenador.Put("/clientes/{id}", m.actualizarCliente)
 	soloEntrenador.Post("/rutinas", m.crearRutina)
 	postLimitado(soloEntrenador, "/clientes/{id}/rutinas/propuestas", m.proponerRutinaEntrenador, m.LimitarPropuestasIA)
 	postLimitado(soloEntrenador, "/clientes/{id}/rutinas/propuestas/aplicar", m.aplicarPropuestaEntrenador, m.LimitarPropuestasIA)
@@ -97,12 +105,15 @@ func (m *Manejador) Rutas(r chi.Router, tokens *sesion.Tokens) {
 	soloCliente := conSesion.With(sesion.SoloRol(sesion.RolCliente))
 	soloCliente.Get("/mi/progreso", m.verMiProgreso)
 	soloCliente.Get("/entrenadores/disponibles", m.listarEntrenadoresDisponibles)
+	soloCliente.Get("/mis/ejercicios", m.listarEjerciciosPersonales)
+	soloCliente.Post("/mis/ejercicios", m.crearEjercicio)
 	soloCliente.Post("/mis/rutinas", m.crearRutinaAutonoma)
 	soloCliente.Post("/mis/rutinas/{id}/ejercicios", m.asignarEjercicioRutinaAutonoma)
 	postLimitado(soloCliente, "/mis/rutinas/propuestas", m.proponerRutinaAutonoma, m.LimitarPropuestasIA)
 	postLimitado(soloCliente, "/mis/rutinas/propuestas/aplicar", m.aplicarPropuestaAutonoma, m.LimitarPropuestasIA)
 	soloCliente.Get("/mi/perfil-bienestar", m.verMiPerfilBienestar)
 	soloCliente.Put("/mi/perfil-bienestar", m.guardarMiPerfilBienestar)
+	soloCliente.Patch("/mi/modalidad", m.cambiarMiModalidad)
 	soloCliente.Get("/mi/mediciones", m.listarMisMediciones)
 	soloCliente.Post("/mi/mediciones", m.registrarMiMedicion)
 	soloCliente.Get("/mi/alimentacion", m.listarMiAlimentacion)
@@ -157,6 +168,7 @@ func rutinaVisiblePara(rutina aplicacion.RutinaSalida, identidad sesion.Sesion) 
 		return identidad.ClienteID != 0 && rutina.ClienteID == identidad.ClienteID
 	case sesion.RolEntrenador:
 		return identidad.EntrenadorID != 0 &&
+			rutina.EntrenadorAutorID != nil && *rutina.EntrenadorAutorID == identidad.EntrenadorID &&
 			rutina.Cliente.ModalidadEntrenamiento == dominio.ModalidadGuiada &&
 			rutina.Cliente.EntrenadorID == identidad.EntrenadorID
 	default:
@@ -218,6 +230,38 @@ func (m *Manejador) crearCliente(w http.ResponseWriter, r *http.Request) {
 	}
 	slog.Info("cliente_creado", "usuario", identidad.Nombre, "rol", identidad.Rol, "cliente_id", creado.ID, "resultado", "creado")
 	respuesta.Exito(w, http.StatusCreated, creado)
+}
+
+func (m *Manejador) actualizarCliente(w http.ResponseWriter, r *http.Request) {
+	id, ok := idDeRuta(w, r)
+	if !ok {
+		return
+	}
+	var entrada aplicacion.ClienteActualizacion
+	if err := decodificar(w, r, &entrada); err != nil {
+		responderErrorJSON(w, err, "El cuerpo debe contener el nombre, correo y objetivo")
+		return
+	}
+	if m.ServicioClientes == nil {
+		respuesta.Error(w, http.StatusInternalServerError, "servicio_no_configurado", "No se pudo actualizar el cliente")
+		return
+	}
+	actor, _ := actorDePeticion(r)
+	cliente, err := m.ServicioClientes.ActualizarPropio(r.Context(), actor, id, entrada)
+	switch {
+	case errors.Is(err, dominio.ErrPermisoDenegado):
+		respuesta.Error(w, http.StatusForbidden, "permiso_denegado", "No tienes permiso para editar clientes")
+	case errors.Is(err, dominio.ErrClienteInvalido):
+		respuesta.Error(w, http.StatusNotFound, "cliente_no_encontrado", "No se encontró el cliente asignado")
+	case errors.Is(err, aplicacion.ErrDatosClienteInvalidos):
+		respuesta.Error(w, http.StatusUnprocessableEntity, "datos_cliente_invalidos", "Revisa el nombre, el correo y el objetivo")
+	case errors.Is(err, aplicacion.ErrCorreoClienteDuplicado):
+		respuesta.Error(w, http.StatusConflict, "correo_registrado", "El correo ya está registrado")
+	case err != nil:
+		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo actualizar el cliente")
+	default:
+		respuesta.Exito(w, http.StatusOK, cliente)
+	}
 }
 
 func (m *Manejador) listarClientes(w http.ResponseWriter, r *http.Request) {
@@ -369,6 +413,7 @@ func (m *Manejador) crearRutina(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slog.Info("rutina_creada", "usuario", identidad.Nombre, "rol", identidad.Rol, "rutina_id", rutina.ID, "resultado", "creada")
+	m.avisarCliente(rutina.ClienteID, "rutina_asignada", rutina.ID, rutina.Estado)
 	respuesta.Exito(w, http.StatusCreated, rutina)
 }
 
@@ -519,6 +564,24 @@ func (m *Manejador) listarEjercicios(w http.ResponseWriter, r *http.Request) {
 	respuesta.Exito(w, http.StatusOK, ejercicios)
 }
 
+func (m *Manejador) listarEjerciciosPersonales(w http.ResponseWriter, r *http.Request) {
+	actor, _ := actorDePeticion(r)
+	if actor.ClienteID == 0 {
+		respuesta.Error(w, http.StatusForbidden, "permiso_denegado", "Necesitas un perfil de cliente")
+		return
+	}
+	if m.ServicioEntrenamiento == nil {
+		respuesta.Error(w, http.StatusServiceUnavailable, "catalogo_no_disponible", "El catálogo no está disponible")
+		return
+	}
+	ejercicios, err := m.ServicioEntrenamiento.ListarEjerciciosPersonales(r.Context(), actor, r.URL.Query().Get("categoria"), r.URL.Query().Get("nivel"))
+	if err != nil {
+		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo obtener tu catálogo de ejercicios")
+		return
+	}
+	respuesta.Exito(w, http.StatusOK, ejercicios)
+}
+
 func (m *Manejador) buscarEjerciciosWger(w http.ResponseWriter, r *http.Request) {
 	consulta := strings.TrimSpace(r.URL.Query().Get("q"))
 	if len([]rune(consulta)) < 2 || len([]rune(consulta)) > 100 {
@@ -606,8 +669,26 @@ func (m *Manejador) crearEjercicio(w http.ResponseWriter, r *http.Request) {
 		respuesta.Error(w, http.StatusInternalServerError, "servicio_no_configurado", "El catálogo no está disponible")
 		return
 	}
-	ejercicio, err := m.ServicioEntrenamiento.CrearEjercicio(r.Context(), entrada)
+	if len([]rune(entrada.Nombre)) > 120 || len([]rune(entrada.Categoria)) > 80 ||
+		len([]rune(entrada.Descripcion)) > 2000 || len([]rune(entrada.Guia)) > 2000 ||
+		len([]rune(strings.TrimSpace(entrada.Equipo))) > 160 {
+		respuesta.Error(w, http.StatusUnprocessableEntity, "ejercicio_invalido", "Revisa el tamaño del nombre, categoría, descripción y guía")
+		return
+	}
+	identidad, _ := sesion.De(r)
+	var ejercicio dominio.Ejercicio
+	var err error
+	if identidad.Rol == sesion.RolCliente {
+		actor, _ := actorDePeticion(r)
+		ejercicio, err = m.ServicioEntrenamiento.CrearEjercicioPersonal(r.Context(), actor, entrada)
+	} else {
+		ejercicio, err = m.ServicioEntrenamiento.CrearEjercicio(r.Context(), entrada)
+	}
 	if err != nil {
+		if errors.Is(err, dominio.ErrPermisoDenegado) {
+			respuesta.Error(w, http.StatusForbidden, "permiso_denegado", "Necesitas un perfil de cliente")
+			return
+		}
 		if errors.Is(err, dominio.ErrEjercicioNoGuardado) {
 			respuesta.Error(w, http.StatusUnprocessableEntity, "ejercicio_no_guardado", "No se pudo guardar el ejercicio")
 			return
@@ -615,7 +696,6 @@ func (m *Manejador) crearEjercicio(w http.ResponseWriter, r *http.Request) {
 		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo guardar el ejercicio")
 		return
 	}
-	identidad, _ := sesion.De(r)
 	slog.Info("ejercicio_creado", "usuario", identidad.Nombre, "rol", identidad.Rol, "ejercicio_id", ejercicio.ID, "resultado", "creado")
 	respuesta.Exito(w, http.StatusCreated, ejercicio)
 }
@@ -647,6 +727,15 @@ func (m *Manejador) listarEjerciciosRutina(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo obtener la planificación")
 		return
+	}
+	if identidad.Rol == sesion.RolEntrenador {
+		visibles := asignaciones[:0]
+		for _, asignacion := range asignaciones {
+			if asignacion.Ejercicio.ClientePropietarioID == nil {
+				visibles = append(visibles, asignacion)
+			}
+		}
+		asignaciones = visibles
 	}
 	respuesta.Exito(w, http.StatusOK, asignaciones)
 }
@@ -695,6 +784,7 @@ func (m *Manejador) asignarEjercicioRutina(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	slog.Info("ejercicio_asignado", "usuario", identidad.Nombre, "rol", identidad.Rol, "rutina_id", rutinaID, "asignacion_id", asignacion.ID, "resultado", "creada")
+	m.avisarCliente(rutina.ClienteID, "plan_actualizado", rutina.ID, rutina.Estado)
 	respuesta.Exito(w, http.StatusCreated, asignacion)
 }
 
@@ -726,7 +816,9 @@ func (m *Manejador) asignarEjercicioRutinaAutonoma(w http.ResponseWriter, r *htt
 	case errors.Is(err, dominio.ErrDiaRutinaInvalido):
 		respuesta.Error(w, http.StatusUnprocessableEntity, "dia_invalido", "El día indicado excede la duración de la rutina")
 	case errors.Is(err, dominio.ErrRutinaNoEditable):
-		respuesta.Error(w, http.StatusConflict, "rutina_no_editable", "Solo puedes modificar una rutina pendiente")
+		respuesta.Error(w, http.StatusConflict, "rutina_no_editable", "Puedes agregar ejercicios a rutinas pendientes o en progreso")
+	case errors.Is(err, dominio.ErrEjercicioYaAsignado):
+		respuesta.Error(w, http.StatusConflict, "ejercicio_duplicado", "Ese ejercicio ya está en el día seleccionado")
 	case errors.Is(err, dominio.ErrRutinaNoEncontrada):
 		respuesta.Error(w, http.StatusNotFound, "rutina_no_encontrada", "Rutina no encontrada")
 	case err != nil:
@@ -823,7 +915,8 @@ func (m *Manejador) verProgresoCliente(w http.ResponseWriter, r *http.Request) {
 		respuesta.Error(w, http.StatusNotFound, "cliente_no_encontrado", "Cliente no encontrado")
 		return
 	}
-	resultados, err := m.ServicioEntrenamiento.ListarProgresoCliente(r.Context(), clienteID)
+	actor, _ := actorDePeticion(r)
+	resultados, err := m.ServicioEntrenamiento.ListarProgresoGuiado(r.Context(), actor, clienteID)
 	if err != nil {
 		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo obtener el progreso")
 		return

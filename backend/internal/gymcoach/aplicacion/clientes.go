@@ -3,12 +3,14 @@ package aplicacion
 import (
 	"context"
 	"errors"
+	"net/mail"
 	"strings"
 
 	"github.com/uleam-web-2026-2/ServerA-Burgos_Capa/internal/gymcoach/dominio"
 )
 
 var ErrDatosClienteInvalidos = errors.New("datos de cliente inválidos")
+var ErrCorreoClienteDuplicado = errors.New("el correo del cliente ya está registrado")
 
 // RepositorioClientes abstrae la persistencia de clientes y entrenadores.
 type RepositorioClientes interface {
@@ -90,7 +92,10 @@ func (s *ServicioClientes) ActualizarPropio(ctx context.Context, actor dominio.A
 	entrada.Nombre = strings.TrimSpace(entrada.Nombre)
 	entrada.Correo = strings.TrimSpace(entrada.Correo)
 	entrada.Objetivo = strings.TrimSpace(entrada.Objetivo)
-	if clienteID == 0 || entrada.Nombre == "" || entrada.Objetivo == "" || !strings.Contains(entrada.Correo, "@") {
+	correo, err := mail.ParseAddress(entrada.Correo)
+	if clienteID == 0 || entrada.Nombre == "" || len([]rune(entrada.Nombre)) > 120 ||
+		entrada.Objetivo == "" || len([]rune(entrada.Objetivo)) > 300 ||
+		len(entrada.Correo) > 254 || err != nil || correo.Address != entrada.Correo {
 		return ClienteSalida{}, ErrDatosClienteInvalidos
 	}
 	repo, ok := s.repositorio.(repositorioClientesPropios)

@@ -2,6 +2,8 @@ import { useMemo, useState, type FormEvent } from 'react'
 import { apiRequest, type Ejercicio, useApiData } from './api'
 import { CloseIcon, DumbbellIcon, ExternalLinkIcon, SearchIcon, VideoIcon } from './icons'
 import { EmptyState, ErrorState, LoadingState, PageHeading } from './ui'
+import { catalogOptions, exerciseEquipment, normalizeExerciseText, usesEquipment } from './exerciseCatalog'
+import { ExerciseGuide } from './ExerciseGuide'
 
 interface ExternalExercise {
   id: string
@@ -23,6 +25,7 @@ const categorySuggestions = ['Fuerza', 'Pecho', 'Espalda', 'Piernas', 'Hombros',
 export function ExercisesPage({ token }: { token: string }) {
   const [categoryFilter, setCategoryFilter] = useState('')
   const [levelFilter, setLevelFilter] = useState('')
+  const [equipmentFilter, setEquipmentFilter] = useState('')
   const [localSearch, setLocalSearch] = useState('')
 
   const catalogPath = useMemo(() => {
@@ -64,14 +67,10 @@ export function ExercisesPage({ token }: { token: string }) {
   }, [allCatalog.data])
 
   const filteredLocal = useMemo(() => {
-    const term = localSearch.trim().toLowerCase()
-    if (!term) return catalog.data ?? []
-    return (catalog.data ?? []).filter((item) =>
-      item.nombre.toLowerCase().includes(term) ||
-      item.descripcion.toLowerCase().includes(term) ||
-      item.categoria.toLowerCase().includes(term),
-    )
-  }, [catalog.data, localSearch])
+    const term = normalizeExerciseText(localSearch)
+    return (catalog.data ?? []).filter((item) => usesEquipment(item, equipmentFilter) &&
+      normalizeExerciseText(`${item.nombre} ${item.descripcion} ${item.categoria} ${item.equipo ?? ''}`).includes(term))
+  }, [catalog.data, localSearch, equipmentFilter])
 
   async function createExercise(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -89,6 +88,7 @@ export function ExercisesPage({ token }: { token: string }) {
           descripcion: String(form.get('descripcion')),
           categoria: categoryInput.trim() || String(form.get('categoria')),
           nivel: String(form.get('nivel')),
+          equipo: String(form.get('equipo') ?? ''),
           guia: String(form.get('guia')),
           video_url: String(form.get('video_url') ?? ''),
         },
@@ -187,6 +187,7 @@ export function ExercisesPage({ token }: { token: string }) {
               ))}
             </div>
             <label>Guía de ejecución<textarea name="guia" required rows={3} maxLength={1000} placeholder="Posición inicial, recorrido, respiración y puntos clave de técnica" /></label>
+            <label>Equipo<input name="equipo" maxLength={160} placeholder="Ej. Mancuernas, Banco" /></label>
             <label>Video HTTPS <span className="optional">(opcional)</span><input name="video_url" type="url" placeholder="https://..." /></label>
             <button type="submit" className="button button-primary" disabled={busy}>{busy ? 'Guardando…' : 'Agregar al catálogo'}</button>
           </form>
@@ -270,6 +271,10 @@ export function ExercisesPage({ token }: { token: string }) {
             <option value="intermedio">Intermedio</option>
             <option value="avanzado">Avanzado</option>
           </select>
+          <select value={equipmentFilter} onChange={(event) => setEquipmentFilter(event.target.value)} aria-label="Filtrar por equipo">
+            <option value="">Cualquier equipo</option>
+            {catalogOptions((allCatalog.data ?? []).flatMap(exerciseEquipment)).map((item) => <option key={item}>{item}</option>)}
+          </select>
         </div>
 
         {catalog.loading && <LoadingState />}
@@ -277,7 +282,7 @@ export function ExercisesPage({ token }: { token: string }) {
         {filteredLocal.length === 0 && !catalog.loading && (
           <EmptyState
             title="No se encontraron ejercicios"
-            description={categoryFilter || levelFilter || localSearch ? 'Prueba limpiando los filtros actuales.' : 'Crea un ejercicio o importa uno desde wger.'}
+            description={categoryFilter || levelFilter || equipmentFilter || localSearch ? 'Prueba limpiando los filtros actuales.' : 'Crea un ejercicio o importa uno desde wger.'}
           />
         )}
 
@@ -322,18 +327,7 @@ export function ExercisesPage({ token }: { token: string }) {
                 <span className="eyebrow">DESCRIPCIÓN</span>
                 <p className="detail-copy">{detailExercise.descripcion}</p>
               </div>
-              <div>
-                <span className="eyebrow">GUÍA DE EJECUCIÓN</span>
-                <p className="detail-copy pre-wrap">{detailExercise.guia}</p>
-              </div>
-              {detailExercise.video_url && (
-                <div className="video-box">
-                  <span className="eyebrow">VIDEO DEMOSTRATIVO</span>
-                  <a className="button button-small button-quiet" href={detailExercise.video_url} target="_blank" rel="noreferrer">
-                    <VideoIcon size={15} /> Abrir video en nueva pestaña <ExternalLinkIcon size={13} />
-                  </a>
-                </div>
-              )}
+              <ExerciseGuide exercise={detailExercise} />
               {detailExercise.fuente && (
                 <div className="attribution">
                   <span>Origen: {detailExercise.fuente} · Autor: {detailExercise.autor_fuente || 'No indicado'} · Licencia: {detailExercise.licencia || 'Ver enlace'}</span>

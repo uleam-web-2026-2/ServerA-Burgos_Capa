@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 
-export const API_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:8080').replace(/\/$/, '')
+export const API_URL = (import.meta.env.VITE_API_URL ?? 'http://127.0.0.1:8080').replace(/\/$/, '')
 
 export interface SessionProfile {
   id: number
@@ -21,6 +21,8 @@ export interface Cliente {
 }
 
 export interface Rutina {
+  dias_con_ejercicios?: number[]
+  entrenador_autor_id?: number
   id: number
   titulo: string
   descripcion: string
@@ -58,6 +60,7 @@ export interface Ejercicio {
   nombre: string
   descripcion: string
   categoria: string
+  equipo?: string
   nivel: string
   guia: string
   video_url?: string
@@ -121,6 +124,11 @@ export interface OrdenPago {
 export interface ResultadoEntrenamiento {
   id: number
   rutina_ejercicio_id: number
+  sesion_id?: number
+  numero_serie?: number
+  ejercicio_id?: number
+  ejercicio_nombre?: string
+  ejercicio_realizado_id?: number
   series_completadas: number
   repeticiones: number
   peso_kg: number
@@ -173,6 +181,9 @@ export interface RegistroAlimentacion {
 export interface SesionEntrenamiento {
   id: number
   rutina_id?: number
+  rutina_titulo?: string
+  dia?: number
+  series_registradas?: ResultadoEntrenamiento[]
   duracion_minutos: number
   calorias_estimadas?: number
   completada_en?: string
@@ -228,7 +239,15 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   }
 
   const text = await response.text()
+  const contentType = response.headers.get('content-type') ?? ''
   let payload: ApiEnvelope<T> | T | null = null
+  if (text && !contentType.toLowerCase().includes('json')) {
+    const endpoint = new URL(`${API_URL}${path}`, window.location.origin).pathname
+    if (response.status === 404) {
+      throw new Error(`La API activa no tiene la ruta ${endpoint} (HTTP 404). Reinicia o reconstruye el backend correcto y verifica VITE_API_URL.`)
+    }
+    throw new Error(`La API no respondiÃ³ JSON en ${endpoint} (HTTP ${response.status}). Verifica VITE_API_URL y que el backend estÃ© activo.`)
+  }
   if (text) {
     try {
       payload = JSON.parse(text) as ApiEnvelope<T> | T

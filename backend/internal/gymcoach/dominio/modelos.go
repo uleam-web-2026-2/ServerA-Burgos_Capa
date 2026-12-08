@@ -42,29 +42,35 @@ const (
 
 type Rutina struct {
 	BaseModel
-	Titulo      string  `json:"titulo" gorm:"not null"`
-	Descripcion string  `json:"descripcion" gorm:"not null"`
-	DiasSemana  int     `json:"dias_semana" gorm:"not null"`
-	Estado      string  `json:"estado" gorm:"not null;default:pendiente"`
-	ClienteID   uint    `json:"cliente_id" gorm:"not null"`
-	Cliente     Cliente `json:"cliente,omitempty" gorm:"foreignKey:ClienteID"`
+	DiasConEjercicios []int       `json:"-" gorm:"-"`
+	EntrenadorAutorID *uint       `json:"-" gorm:"index"`
+	EntrenadorAutor   *Entrenador `json:"-" gorm:"foreignKey:EntrenadorAutorID"`
+	Titulo            string      `json:"titulo" gorm:"not null"`
+	Descripcion       string      `json:"descripcion" gorm:"not null"`
+	DiasSemana        int         `json:"dias_semana" gorm:"not null"`
+	Estado            string      `json:"estado" gorm:"not null;default:pendiente"`
+	ClienteID         uint        `json:"cliente_id" gorm:"not null"`
+	Cliente           Cliente     `json:"cliente,omitempty" gorm:"foreignKey:ClienteID"`
 }
 
 // Ejercicio es el catálogo que el entrenador utiliza para diseñar rutinas.
 type Ejercicio struct {
 	BaseModel
-	Nombre      string  `json:"nombre" gorm:"not null"`
-	Descripcion string  `json:"descripcion" gorm:"not null"`
-	Categoria   string  `json:"categoria" gorm:"not null"`
-	Nivel       string  `json:"nivel" gorm:"not null;default:principiante;check:nivel IN ('principiante', 'intermedio', 'avanzado')"`
-	VideoURL    string  `json:"video_url"`
-	Guia        string  `json:"guia" gorm:"not null"`
-	Fuente      *string `json:"fuente,omitempty" gorm:"uniqueIndex:idx_ejercicios_fuente_id"`
-	FuenteID    *string `json:"fuente_id,omitempty" gorm:"uniqueIndex:idx_ejercicios_fuente_id"`
-	Licencia    string  `json:"licencia,omitempty"`
-	AutorFuente string  `json:"autor_fuente,omitempty"`
-	URLLicencia string  `json:"url_licencia,omitempty"`
-	URLFuente   string  `json:"url_fuente,omitempty"`
+	Equipo               string   `json:"equipo,omitempty" gorm:"size:160"`
+	ClientePropietarioID *uint    `json:"-" gorm:"index"`
+	ClientePropietario   *Cliente `json:"-" gorm:"foreignKey:ClientePropietarioID"`
+	Nombre               string   `json:"nombre" gorm:"not null"`
+	Descripcion          string   `json:"descripcion" gorm:"not null"`
+	Categoria            string   `json:"categoria" gorm:"not null"`
+	Nivel                string   `json:"nivel" gorm:"not null;default:principiante;check:nivel IN ('principiante', 'intermedio', 'avanzado')"`
+	VideoURL             string   `json:"video_url"`
+	Guia                 string   `json:"guia" gorm:"not null"`
+	Fuente               *string  `json:"fuente,omitempty" gorm:"uniqueIndex:idx_ejercicios_fuente_id"`
+	FuenteID             *string  `json:"fuente_id,omitempty" gorm:"uniqueIndex:idx_ejercicios_fuente_id"`
+	Licencia             string   `json:"licencia,omitempty"`
+	AutorFuente          string   `json:"autor_fuente,omitempty"`
+	URLLicencia          string   `json:"url_licencia,omitempty"`
+	URLFuente            string   `json:"url_fuente,omitempty"`
 }
 
 // RutinaEjercicio relaciona un ejercicio con una rutina y sus parámetros prescritos.
@@ -108,17 +114,23 @@ type PlantillaRutinaEjercicio struct {
 // ResultadoEntrenamiento registra el trabajo real realizado por el cliente.
 type ResultadoEntrenamiento struct {
 	BaseModel
-	RutinaEjercicioID uint                      `json:"rutina_ejercicio_id" gorm:"not null"`
-	RutinaEjercicio   RutinaEjercicio           `json:"-" gorm:"foreignKey:RutinaEjercicioID"`
-	ClienteID         uint                      `json:"cliente_id" gorm:"not null"`
-	Cliente           Cliente                   `json:"-" gorm:"foreignKey:ClienteID"`
-	SeriesCompletadas int                       `json:"series_completadas" gorm:"not null;check:series_completadas >= 0"`
-	Repeticiones      int                       `json:"repeticiones" gorm:"not null;check:repeticiones >= 0"`
-	PesoKg            float64                   `json:"peso_kg" gorm:"not null;check:peso_kg >= 0"`
-	RPE               int                       `json:"rpe" gorm:"not null;check:rpe BETWEEN 1 AND 10"`
-	Sensacion         string                    `json:"sensacion"`
-	Notas             string                    `json:"notas"`
-	Comentarios       []ComentarioEntrenamiento `json:"comentarios,omitempty" gorm:"foreignKey:ResultadoEntrenamientoID"`
+	EjercicioRealizadoID *uint                     `json:"ejercicio_realizado_id,omitempty" gorm:"index"`
+	EjercicioRealizado   *Ejercicio                `json:"-" gorm:"foreignKey:EjercicioRealizadoID"`
+	EjercicioID          uint                      `json:"ejercicio_id,omitempty" gorm:"-"`
+	EjercicioNombre      string                    `json:"ejercicio_nombre,omitempty" gorm:"-"`
+	SesionID             *uint                     `json:"sesion_id,omitempty" gorm:"index"`
+	NumeroSerie          *int                      `json:"numero_serie,omitempty" gorm:"check:numero_serie BETWEEN 1 AND 100"`
+	RutinaEjercicioID    uint                      `json:"rutina_ejercicio_id" gorm:"not null"`
+	RutinaEjercicio      RutinaEjercicio           `json:"-" gorm:"foreignKey:RutinaEjercicioID"`
+	ClienteID            uint                      `json:"cliente_id" gorm:"not null"`
+	Cliente              Cliente                   `json:"-" gorm:"foreignKey:ClienteID"`
+	SeriesCompletadas    int                       `json:"series_completadas" gorm:"not null;check:series_completadas >= 0"`
+	Repeticiones         int                       `json:"repeticiones" gorm:"not null;check:repeticiones >= 0"`
+	PesoKg               float64                   `json:"peso_kg" gorm:"not null;check:peso_kg >= 0"`
+	RPE                  int                       `json:"rpe" gorm:"not null;check:rpe BETWEEN 1 AND 10"`
+	Sensacion            string                    `json:"sensacion"`
+	Notas                string                    `json:"notas"`
+	Comentarios          []ComentarioEntrenamiento `json:"comentarios,omitempty" gorm:"foreignKey:ResultadoEntrenamientoID"`
 }
 
 type PerfilBienestar struct {
@@ -162,13 +174,17 @@ type RegistroAlimentacion struct {
 
 type SesionEntrenamiento struct {
 	BaseModel
-	ClienteID         uint      `json:"cliente_id" gorm:"not null;index"`
-	Cliente           Cliente   `json:"-" gorm:"foreignKey:ClienteID"`
-	RutinaID          *uint     `json:"rutina_id,omitempty" gorm:"index"`
-	Rutina            *Rutina   `json:"-" gorm:"foreignKey:RutinaID"`
-	DuracionMinutos   int       `json:"duracion_minutos" gorm:"not null;check:duracion_minutos BETWEEN 1 AND 600"`
-	CaloriasEstimadas *float64  `json:"calorias_estimadas,omitempty" gorm:"check:calorias_estimadas IS NULL OR calorias_estimadas >= 0"`
-	CompletadaEn      time.Time `json:"completada_en" gorm:"not null;index"`
+	ClienteID         uint                     `json:"cliente_id" gorm:"not null;index;uniqueIndex:idx_sesiones_cliente_clave"`
+	Cliente           Cliente                  `json:"-" gorm:"foreignKey:ClienteID"`
+	RutinaID          *uint                    `json:"rutina_id,omitempty" gorm:"index"`
+	Rutina            *Rutina                  `json:"-" gorm:"foreignKey:RutinaID"`
+	RutinaTitulo      string                   `json:"rutina_titulo,omitempty"`
+	Dia               *int                     `json:"dia,omitempty" gorm:"check:dia BETWEEN 1 AND 7"`
+	ClaveRegistro     *string                  `json:"-" gorm:"size:80;uniqueIndex:idx_sesiones_cliente_clave"`
+	DuracionMinutos   int                      `json:"duracion_minutos" gorm:"not null;check:duracion_minutos BETWEEN 1 AND 600"`
+	CaloriasEstimadas *float64                 `json:"calorias_estimadas,omitempty" gorm:"check:calorias_estimadas IS NULL OR calorias_estimadas >= 0"`
+	CompletadaEn      time.Time                `json:"completada_en" gorm:"not null;index"`
+	SeriesRegistradas []ResultadoEntrenamiento `json:"series_registradas,omitempty" gorm:"foreignKey:SesionID"`
 }
 
 type ComentarioEntrenamiento struct {

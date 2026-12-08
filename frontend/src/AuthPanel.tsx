@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { apiRequest, visitorId, visitorSource } from './api'
+import { DumbbellIcon, SparklesIcon, UsersIcon } from './icons'
 
 type AuthMode = 'home' | 'login' | 'register'
 
@@ -21,6 +22,11 @@ export function AuthPanel({ mode, coupon, onModeChange, onAuthenticated }: AuthP
   const [error, setError] = useState('')
   const [role, setRole] = useState<'cliente' | 'entrenador'>('cliente')
   const activeCoupon = coupon || sessionStorage.getItem('gymcoach-coupon') || 'GYM20'
+
+  function openRegistration(accountRole: typeof role = 'cliente') {
+    setRole(accountRole)
+    onModeChange('register')
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -71,56 +77,42 @@ export function AuthPanel({ mode, coupon, onModeChange, onAuthenticated }: AuthP
             <span className="brand-mark">G</span>
             <span>gymcoach<span className="brand-dot">.</span></span>
           </a>
+          <nav className="public-nav" aria-label="Navegación de portada">
+            <a href="#modalidades">Cómo entrenar</a>
+            <a href="#beneficio">Beneficio de bienvenida</a>
+          </nav>
           <button className="button button-quiet" onClick={() => onModeChange('login')}>Iniciar sesión</button>
         </header>
         <section className="hero-section">
           <div className="hero-copy">
-            <span className="eyebrow"><span className="status-dot" /> TU ENTRENAMIENTO, CON DIRECCIÓN</span>
-            <h1>Más constancia.<br /><span>Mejores resultados.</span></h1>
+            <h1>Tu entrenamiento,<br /><span>a tu ritmo.</span></h1>
             <p className="hero-description">
-              Organiza tus rutinas, acompaña tu progreso y mantén todo tu entrenamiento en un solo lugar.
+              Crea tus rutinas, pide ayuda al asistente o sigue el plan de tu entrenador. Registra cada sesión y consulta tu progreso en un solo lugar.
             </p>
             <div className="hero-actions">
-              <button className="button button-primary" onClick={() => onModeChange('register')}>
+              <button className="button button-primary" onClick={() => openRegistration()}>
                 Crear mi cuenta <span aria-hidden="true">→</span>
               </button>
-              <button className="button button-quiet" onClick={() => onModeChange('login')}>Ya tengo cuenta</button>
+              <button className="button button-quiet" onClick={() => openRegistration('entrenador')}>Soy entrenador</button>
             </div>
-            <p className="privacy-hint">Sin datos médicos innecesarios. Tú decides si aceptas recibir contacto.</p>
           </div>
-          <div className="hero-art" aria-label="Resumen de entrenamiento">
-            <div className="art-glow" />
-            <div className="art-ring art-ring-one" />
-            <div className="art-ring art-ring-two" />
-            <div className="art-card art-card-main">
-              <div className="art-card-top"><span>PROGRESO SEMANAL</span><span className="trend">↗ 12%</span></div>
-              <div className="art-number">04<span> / 05</span></div>
-              <div className="art-bars" aria-hidden="true">
-                {[42, 63, 48, 82, 57, 91, 69].map((height, index) => (
-                  <i key={index} style={{ height: `${height}%` }} className={index === 5 ? 'bar-active' : ''} />
-                ))}
-              </div>
-              <div className="art-days"><span>L</span><span>M</span><span>X</span><span>J</span><span>V</span><span>S</span><span>D</span></div>
-            </div>
-            <div className="art-card art-card-float"><span className="mini-icon">✦</span><span>Tu próxima sesión<br /><strong>Fuerza · Día 2</strong></span></div>
-            <div className="art-orbit orbit-a" /><div className="art-orbit orbit-b" />
-          </div>
+          <div className="hero-photo" aria-hidden="true" />
         </section>
-        <section className="feature-strip">
-          <article><span className="feature-number">01</span><div><h2>Rutinas claras</h2><p>Un plan que puedes seguir y revisar en cada sesión.</p></div></article>
-          <article><span className="feature-number">02</span><div><h2>Progreso visible</h2><p>Registra tus entrenamientos y observa tu evolución.</p></div></article>
-          <article><span className="feature-number">03</span><div><h2>En equipo</h2><p>Entrenadores y clientes conectados en un solo espacio.</p></div></article>
+        <section className="feature-strip" id="modalidades" aria-label="Formas de entrenar">
+          <article><span className="feature-icon"><DumbbellIcon size={22} /></span><div><h2>Por tu cuenta</h2><p>Elige ejercicios, arma tu rutina y lleva un registro de tus sesiones.</p></div></article>
+          <article><span className="feature-icon"><SparklesIcon size={22} /></span><div><h2>Con ayuda de la IA</h2><p>Pide un borrador según tu objetivo y revísalo antes de guardarlo.</p></div></article>
+          <article><span className="feature-icon"><UsersIcon size={22} /></span><div><h2>Con entrenador</h2><p>Recibe un plan de tu entrenador y revisa sus comentarios sobre tu progreso.</p></div></article>
         </section>
-        <section className="coupon-band">
-          <div><span className="eyebrow">BIENVENIDA GYMCOACH</span><h2>Empieza con un impulso extra.</h2><p>Regístrate desde esta página para activar tu beneficio de bienvenida.</p></div>
-          <button className="coupon-code" data-cupon="GYM20" onClick={() => onModeChange('register')}>
+        <section className="coupon-band" id="beneficio">
+          <div><h2>Beneficio de bienvenida</h2><p>Crea tu cuenta para aplicar el cupón en las órdenes de prueba que lo admitan.</p></div>
+          <button className="coupon-code" data-cupon="GYM20" onClick={() => openRegistration()}>
             <span>Tu código</span><strong>GYM20</strong><small>20% de descuento*</small>
           </button>
         </section>
         <footer className="public-footer">
           <span>© 2026 GymCoach</span>
           <span>*Beneficio aplicable a órdenes que acepten el cupón. Los pagos mostrados son simulados.</span>
-          <button className="text-button" onClick={() => onModeChange('register')}>Comenzar →</button>
+          <button className="text-button" onClick={() => openRegistration()}>Crear cuenta →</button>
         </footer>
       </main>
     )
@@ -129,14 +121,15 @@ export function AuthPanel({ mode, coupon, onModeChange, onAuthenticated }: AuthP
   const isRegister = mode === 'register'
   return (
     <main className="auth-page">
-      <button className="back-link" onClick={() => onModeChange('home')}>← Volver al inicio</button>
-      <section className="auth-card">
+      <div className="auth-image" aria-hidden="true" />
+      <div className="auth-content">
+        <button className="back-link" onClick={() => onModeChange('home')}>← Volver al inicio</button>
+        <section className="auth-card">
         <a className="brand auth-brand" href="/" onClick={(event) => { event.preventDefault(); onModeChange('home') }}>
           <span className="brand-mark">G</span><span>gymcoach<span className="brand-dot">.</span></span>
         </a>
-        <span className="eyebrow">{isRegister ? 'UN BUEN PLAN EMPIEZA AQUÍ' : 'QUÉ BUENO VERTE'}</span>
         <h1>{isRegister ? 'Crea tu cuenta' : 'Inicia sesión'}</h1>
-        <p className="auth-intro">{isRegister ? 'Prepara tu espacio de entrenamiento en unos pasos.' : 'Continúa donde dejaste tu entrenamiento.'}</p>
+        <p className="auth-intro">{isRegister ? 'Elige cómo quieres usar GymCoach.' : 'Accede a tu espacio de entrenamiento.'}</p>
         {isRegister && (
           <div className="coupon-note"><span>Beneficio de bienvenida</span><strong>{activeCoupon}</strong></div>
         )}
@@ -149,13 +142,11 @@ export function AuthPanel({ mode, coupon, onModeChange, onAuthenticated }: AuthP
           <label>Usuario<input name="usuario" autoComplete="username" required maxLength={80} /></label>
           <label>Contraseña<input name="clave" type="password" autoComplete={isRegister ? 'new-password' : 'current-password'} minLength={isRegister ? 6 : undefined} required /></label>
           {isRegister && <>
-            <label>
-              Tipo de cuenta
-              <select value={role} onChange={(event) => setRole(event.target.value === 'entrenador' ? 'entrenador' : 'cliente')}>
-                <option value="cliente">Cliente</option>
-                <option value="entrenador">Entrenador</option>
-              </select>
-            </label>
+            <fieldset className="auth-roles">
+              <legend>Tipo de cuenta</legend>
+              <label><input type="radio" name="tipo_cuenta" checked={role === 'cliente'} onChange={() => setRole('cliente')} /><span>Cliente</span></label>
+              <label><input type="radio" name="tipo_cuenta" checked={role === 'entrenador'} onChange={() => setRole('entrenador')} /><span>Entrenador</span></label>
+            </fieldset>
             <label>¿Qué te gustaría mejorar? <span className="optional">(opcional)</span><textarea name="objetivo" rows={2} maxLength={300} placeholder="Ej. ganar fuerza y crear un hábito" /></label>
             <label className="check-label"><input type="checkbox" name="acepta_contacto" /><span>Acepto que GymCoach me contacte sobre mi cuenta. Es opcional.</span></label>
             <p className="privacy-copy">Usamos tus datos para gestionar la cuenta y el entrenamiento. No incluyas información médica o sensible. Puedes retirar tu aceptación de contacto cuando quieras.</p>
@@ -170,8 +161,8 @@ export function AuthPanel({ mode, coupon, onModeChange, onAuthenticated }: AuthP
             {isRegister ? 'Inicia sesión' : 'Regístrate'}
           </button>
         </p>
-      </section>
-      <div className="auth-side-note"><span className="feature-number">GYMCOACH / 2026</span><p>Entrena con intención.<br />Avanza a tu ritmo.</p></div>
+        </section>
+      </div>
     </main>
   )
 }

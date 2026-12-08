@@ -39,6 +39,29 @@ func (m *Manejador) verMiPerfilBienestar(w http.ResponseWriter, r *http.Request)
 	respuesta.Exito(w, http.StatusOK, perfil)
 }
 
+func (m *Manejador) cambiarMiModalidad(w http.ResponseWriter, r *http.Request) {
+	actor, ok := m.actorBienestar(w, r, sesion.RolCliente)
+	if !ok {
+		return
+	}
+	var entrada aplicacion.ModalidadEntrada
+	if err := decodificar(w, r, &entrada); err != nil {
+		responderErrorJSON(w, err, "Indica la modalidad y, si corresponde, tu entrenador")
+		return
+	}
+	perfil, err := m.ServicioBienestar.CambiarModalidadPropia(r.Context(), actor, entrada)
+	switch {
+	case errors.Is(err, aplicacion.ErrDatosBienestarInvalidos), errors.Is(err, dominio.ErrEntrenadorInvalido):
+		respuesta.Error(w, http.StatusUnprocessableEntity, "modalidad_invalida", "Selecciona una modalidad y un entrenador disponible si eliges el modo guiado")
+	case errors.Is(err, dominio.ErrPermisoDenegado):
+		respuesta.Error(w, http.StatusForbidden, "permiso_denegado", "Necesitas un perfil de cliente")
+	case err != nil:
+		respuesta.Error(w, http.StatusInternalServerError, "error_base", "No se pudo actualizar la modalidad")
+	default:
+		respuesta.Exito(w, http.StatusOK, perfil)
+	}
+}
+
 func (m *Manejador) listarEntrenadoresDisponibles(w http.ResponseWriter, r *http.Request) {
 	actor, ok := m.actorBienestar(w, r, sesion.RolCliente)
 	if !ok {
@@ -221,20 +244,40 @@ func (m *Manejador) registrarMiSesion(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var entrada struct {
-		RutinaID        *uint `json:"rutina_id"`
-		DuracionMinutos int   `json:"duracion_minutos"`
+		RutinaID        *uint                           `json:"rutina_id"`
+		DuracionMinutos int                             `json:"duracion_minutos"`
+		Dia             *int                            `json:"dia"`
+		ClaveRegistro   *string                         `json:"clave_registro"`
+		Series          []aplicacion.SerieSesionEntrada `json:"series"`
 	}
 	if err := decodificar(w, r, &entrada); err != nil {
 		responderErrorJSON(w, err, "El cuerpo debe contener una duración válida")
 		return
 	}
+	series := make([]dominio.ResultadoEntrenamiento, 0, len(entrada.Series))
+	for _, serie := range entrada.Series {
+		series = append(series, dominio.ResultadoEntrenamiento{
+			EjercicioRealizadoID: serie.EjercicioRealizadoID,
+			RutinaEjercicioID:    serie.RutinaEjercicioID, NumeroSerie: &serie.NumeroSerie,
+			Repeticiones: serie.Repeticiones, PesoKg: serie.PesoKg, RPE: serie.RPE,
+		})
+	}
 	sesionGuardada, err := m.ServicioBienestar.RegistrarSesionPropia(r.Context(), actor, dominio.SesionEntrenamiento{
-		RutinaID:        entrada.RutinaID,
-		DuracionMinutos: entrada.DuracionMinutos,
+		RutinaID:          entrada.RutinaID,
+		DuracionMinutos:   entrada.DuracionMinutos,
+		Dia:               entrada.Dia,
+		ClaveRegistro:     entrada.ClaveRegistro,
+		SeriesRegistradas: series,
 	})
 	switch {
 	case errors.Is(err, aplicacion.ErrDatosBienestarInvalidos):
 		respuesta.Error(w, http.StatusUnprocessableEntity, "duracion_invalida", "La duración debe estar entre 1 y 600 minutos")
+	case errors.Is(err, aplicacion.ErrSesionInvalida), errors.Is(err, dominio.ErrDiaRutinaInvalido):
+		respuesta.Error(w, http.StatusUnprocessableEntity, "sesion_invalida", "Revisa los datos de la sesión y el día de entrenamiento")
+	case errors.Is(err, dominio.ErrAsignacionInvalida):
+		respuesta.Error(w, http.StatusUnprocessableEntity, "asignacion_invalida", "Uno de los ejercicios no pertenece al día seleccionado")
+	case errors.Is(err, dominio.ErrEjercicioInvalido):
+		respuesta.Error(w, http.StatusUnprocessableEntity, "alternativa_invalida", "Uno de los ejercicios alternativos ya no está disponible")
 	case errors.Is(err, dominio.ErrRutinaNoEncontrada):
 		respuesta.Error(w, http.StatusNotFound, "rutina_no_encontrada", "La rutina indicada no pertenece a tu cuenta")
 	case errors.Is(err, dominio.ErrPermisoDenegado):

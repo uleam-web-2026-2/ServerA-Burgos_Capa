@@ -31,6 +31,7 @@ CREATE TABLE rutinas (
     created_at TIMESTAMPTZ,
     updated_at TIMESTAMPTZ,
     deleted_at TIMESTAMPTZ,
+    entrenador_autor_id BIGINT REFERENCES entrenadores(id),
     titulo TEXT NOT NULL,
     descripcion TEXT NOT NULL,
     dias_semana BIGINT NOT NULL,
@@ -39,14 +40,17 @@ CREATE TABLE rutinas (
 );
 
 CREATE INDEX idx_rutinas_deleted_at ON rutinas (deleted_at);
+CREATE INDEX idx_rutinas_entrenador_autor_id ON rutinas (entrenador_autor_id);
 
 CREATE TABLE ejercicios (
     id BIGSERIAL PRIMARY KEY,
     created_at TIMESTAMPTZ,
     updated_at TIMESTAMPTZ,
     deleted_at TIMESTAMPTZ,
+    cliente_propietario_id BIGINT REFERENCES clientes(id),
     nombre TEXT NOT NULL,
     descripcion TEXT NOT NULL,
+    equipo VARCHAR(160),
     categoria TEXT NOT NULL,
     nivel TEXT NOT NULL DEFAULT 'principiante',
     CONSTRAINT chk_ejercicios_nivel CHECK (nivel IN ('principiante', 'intermedio', 'avanzado')),
@@ -61,6 +65,7 @@ CREATE TABLE ejercicios (
 );
 
 CREATE INDEX idx_ejercicios_deleted_at ON ejercicios (deleted_at);
+CREATE INDEX idx_ejercicios_cliente_propietario_id ON ejercicios (cliente_propietario_id);
 CREATE UNIQUE INDEX idx_ejercicios_fuente_id ON ejercicios (fuente, fuente_id);
 
 CREATE TABLE rutina_ejercicios (
@@ -123,6 +128,7 @@ CREATE TABLE resultados_entrenamiento (
     updated_at TIMESTAMPTZ,
     deleted_at TIMESTAMPTZ,
     rutina_ejercicio_id BIGINT NOT NULL REFERENCES rutina_ejercicios(id),
+    ejercicio_realizado_id BIGINT REFERENCES ejercicios(id),
     cliente_id BIGINT NOT NULL REFERENCES clientes(id),
     series_completadas BIGINT NOT NULL,
     repeticiones BIGINT NOT NULL,
@@ -137,6 +143,7 @@ CREATE TABLE resultados_entrenamiento (
 );
 
 CREATE INDEX idx_resultados_cliente ON resultados_entrenamiento (cliente_id, created_at);
+CREATE INDEX idx_resultados_entrenamiento_ejercicio_realizado_id ON resultados_entrenamiento (ejercicio_realizado_id);
 
 CREATE TABLE perfiles_bienestar (
     id BIGSERIAL PRIMARY KEY,
@@ -198,13 +205,22 @@ CREATE TABLE sesiones_entrenamiento (
     deleted_at TIMESTAMPTZ,
     cliente_id BIGINT NOT NULL REFERENCES clientes(id),
     rutina_id BIGINT REFERENCES rutinas(id),
+    rutina_titulo TEXT,
+    dia INTEGER CHECK (dia BETWEEN 1 AND 7),
+    clave_registro VARCHAR(80),
     duracion_minutos BIGINT NOT NULL CHECK (duracion_minutos BETWEEN 1 AND 600),
     calorias_estimadas DOUBLE PRECISION CHECK (calorias_estimadas IS NULL OR calorias_estimadas >= 0),
     completada_en TIMESTAMPTZ NOT NULL
 );
 
 CREATE INDEX idx_sesiones_entrenamiento_cliente_fecha ON sesiones_entrenamiento (cliente_id, completada_en);
+CREATE UNIQUE INDEX idx_sesiones_cliente_clave ON sesiones_entrenamiento (cliente_id, clave_registro);
 CREATE INDEX idx_sesiones_entrenamiento_deleted_at ON sesiones_entrenamiento (deleted_at);
+
+ALTER TABLE resultados_entrenamiento
+    ADD COLUMN sesion_id BIGINT REFERENCES sesiones_entrenamiento(id),
+    ADD COLUMN numero_serie INTEGER CHECK (numero_serie BETWEEN 1 AND 100);
+CREATE INDEX idx_resultados_entrenamiento_sesion_id ON resultados_entrenamiento (sesion_id);
 
 CREATE TABLE comentarios_entrenamiento (
     id BIGSERIAL PRIMARY KEY,

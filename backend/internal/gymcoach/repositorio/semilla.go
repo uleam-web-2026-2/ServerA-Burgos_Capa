@@ -34,6 +34,7 @@ func Sembrar(db *gorm.DB) error {
 		},
 	}
 	for i := range rutinas {
+		rutinas[i].EntrenadorAutorID = &entrenador.ID
 		if err := db.Where("titulo = ? AND cliente_id = ?", rutinas[i].Titulo, rutinas[i].ClienteID).
 			FirstOrCreate(&rutinas[i]).Error; err != nil {
 			return err

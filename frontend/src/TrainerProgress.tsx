@@ -280,7 +280,7 @@ export function ProgressPage({
                 {progress.data.map((result) => (
                   <tr key={result.id}>
                     <td>{result.created_at ? new Date(result.created_at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : '—'}</td>
-                    <td><strong>{exerciseMap[result.rutina_ejercicio_id] ?? `Asignación #${result.rutina_ejercicio_id}`}</strong></td>
+                    <td><strong>{result.ejercicio_nombre || exerciseMap[result.rutina_ejercicio_id] || 'Ejercicio archivado'}</strong></td>
                     <td>{result.series_completadas} × {result.repeticiones}</td>
                     <td><strong>{result.peso_kg} kg</strong></td>
                     <td>{Math.round(result.series_completadas * result.repeticiones * result.peso_kg)} kg</td>
@@ -428,7 +428,7 @@ function WeightRpeChart({ points, exerciseMap }: { points: ResultadoEntrenamient
         <path d={rpePath} fill="none" stroke="#e98d5d" strokeWidth="2" strokeDasharray="5 4" strokeLinecap="round" strokeLinejoin="round" />
         {weightCoords.map((c) => (
           <circle key={`w-${c.pt.id}`} cx={c.x} cy={c.y} r="4.5" fill="#2e7158" stroke="#fff" strokeWidth="1.5">
-            <title>{`${exerciseMap[c.pt.rutina_ejercicio_id] ?? 'Ejercicio'}: ${c.pt.peso_kg} kg (RPE ${c.pt.rpe})`}</title>
+            <title>{`${c.pt.ejercicio_nombre || exerciseMap[c.pt.rutina_ejercicio_id] || 'Ejercicio'}: ${c.pt.peso_kg} kg (RPE ${c.pt.rpe})`}</title>
           </circle>
         ))}
         {rpeCoords.map((c) => (

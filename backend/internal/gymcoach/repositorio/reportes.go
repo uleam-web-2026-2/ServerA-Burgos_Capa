@@ -24,7 +24,7 @@ func (r *Reportes) ContarRutinasPorEstado(ctx context.Context, entrenadorID uint
 		Table("rutinas").
 		Select("rutinas.estado AS estado, COUNT(*) AS cantidad").
 		Joins("JOIN clientes ON clientes.id = rutinas.cliente_id AND clientes.deleted_at IS NULL").
-		Where("rutinas.deleted_at IS NULL AND clientes.entrenador_id = ? AND clientes.modalidad_entrenamiento = ?", entrenadorID, dominio.ModalidadGuiada).
+		Where("rutinas.deleted_at IS NULL AND rutinas.entrenador_autor_id = ? AND clientes.entrenador_id = ? AND clientes.modalidad_entrenamiento = ?", entrenadorID, entrenadorID, dominio.ModalidadGuiada).
 		Group("rutinas.estado").
 		Order("rutinas.estado ASC").
 		Scan(&filas).Error
@@ -53,7 +53,7 @@ func (r *Reportes) ContarRutinasPorEstado(ctx context.Context, entrenadorID uint
 func (r *Reportes) ResumirProgresoClientes(ctx context.Context, entrenadorID uint) ([]aplicacion.ResumenProgresoCliente, error) {
 	var clientes []dominio.Cliente
 	if err := r.DB.WithContext(ctx).
-		Preload("Rutinas").
+		Preload("Rutinas", "entrenador_autor_id = ?", entrenadorID).
 		Where("entrenador_id = ? AND modalidad_entrenamiento = ?", entrenadorID, dominio.ModalidadGuiada).
 		Order("id ASC").
 		Find(&clientes).Error; err != nil {
@@ -67,11 +67,10 @@ func (r *Reportes) ResumirProgresoClientes(ctx context.Context, entrenadorID uin
 		RPEPromedio     float64
 	}
 	var agregados []agregadoCliente
-	if err := r.DB.WithContext(ctx).
+	if err := resultadosGuiados(r.DB.WithContext(ctx), entrenadorID).
 		Table("resultados_entrenamiento").
 		Select("resultados_entrenamiento.cliente_id AS cliente_id, COUNT(*) AS total_resultados, COALESCE(AVG(peso_kg), 0) AS peso_promedio_kg, COALESCE(AVG(rpe), 0) AS rpe_promedio").
-		Joins("JOIN clientes ON clientes.id = resultados_entrenamiento.cliente_id AND clientes.deleted_at IS NULL").
-		Where("resultados_entrenamiento.deleted_at IS NULL AND clientes.entrenador_id = ? AND clientes.modalidad_entrenamiento = ?", entrenadorID, dominio.ModalidadGuiada).
+		Where("resultados_entrenamiento.deleted_at IS NULL").
 		Group("resultados_entrenamiento.cliente_id").
 		Scan(&agregados).Error; err != nil {
 		return nil, err

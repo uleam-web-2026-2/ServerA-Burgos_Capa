@@ -63,9 +63,9 @@ func TestRutinasDelActorFiltraPorCuentaVinculada(t *testing.T) {
 				esperado = caso.actor.ClienteID
 			}
 			if caso.actor.Rol == dominio.RolEntrenador {
-				if len(resultado.Statement.Vars) != 2 || resultado.Statement.Vars[0] != esperado ||
-					resultado.Statement.Vars[1] != dominio.ModalidadGuiada {
-					t.Errorf("la consulta debe filtrar por entrenador y modalidad guiada; SQL=%s vars=%v", consulta, resultado.Statement.Vars)
+				if len(resultado.Statement.Vars) != 3 || resultado.Statement.Vars[0] != esperado ||
+					resultado.Statement.Vars[1] != dominio.ModalidadGuiada || resultado.Statement.Vars[2] != esperado {
+					t.Errorf("la consulta debe filtrar por relación guiada y autor; SQL=%s vars=%v", consulta, resultado.Statement.Vars)
 				}
 			} else if len(resultado.Statement.Vars) != 1 || resultado.Statement.Vars[0] != esperado {
 				t.Errorf("la consulta debe filtrar por el perfil autenticado; SQL=%s vars=%v", consulta, resultado.Statement.Vars)

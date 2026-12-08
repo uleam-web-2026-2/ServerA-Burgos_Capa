@@ -43,13 +43,14 @@ services:
         psql -h host.docker.internal -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}" -v ON_ERROR_STOP=1 <<'SQL'
         REVOKE CREATE ON SCHEMA public FROM PUBLIC;
         GRANT USAGE ON SCHEMA public TO gymcoach_api;
-        GRANT SELECT ON TABLE entrenadores TO gymcoach_api;
+        GRANT SELECT, INSERT ON TABLE entrenadores TO gymcoach_api;
         GRANT SELECT, INSERT ON TABLE usuarios TO gymcoach_api;
         GRANT SELECT, INSERT, UPDATE ON TABLE clientes TO gymcoach_api;
         GRANT SELECT, INSERT, UPDATE ON TABLE rutinas TO gymcoach_api;
         GRANT SELECT, INSERT, UPDATE ON TABLE ejercicios TO gymcoach_api;
         GRANT SELECT, INSERT, UPDATE ON TABLE rutina_ejercicios TO gymcoach_api;
         GRANT SELECT, INSERT ON TABLE resultados_entrenamiento TO gymcoach_api;
+        GRANT SELECT, INSERT ON TABLE plantillas_rutina, plantillas_rutina_ejercicios, comentarios_entrenamiento TO gymcoach_api;
         GRANT SELECT, INSERT, UPDATE ON TABLE perfiles_bienestar TO gymcoach_api;
         GRANT SELECT, INSERT ON TABLE mediciones_corporales TO gymcoach_api;
         GRANT SELECT, INSERT ON TABLE registros_alimentacion TO gymcoach_api;

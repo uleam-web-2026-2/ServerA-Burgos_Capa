@@ -13,12 +13,13 @@ var (
 	ErrClienteNoGuardado     = errors.New("no se pudo guardar el cliente")
 	ErrEjercicioInvalido     = errors.New("ejercicio no encontrado")
 	ErrEjercicioNoGuardado   = errors.New("no se pudo guardar el ejercicio")
+	ErrEjercicioYaAsignado   = errors.New("el ejercicio ya está asignado a este día")
 	ErrAsignacionInvalida    = errors.New("asignación de ejercicio no válida")
 	ErrPlantillaNoEncontrada = errors.New("plantilla no encontrada")
 	ErrResultadoNoEncontrado = errors.New("resultado no encontrado")
 	ErrPermisoDenegado       = errors.New("permiso denegado")
 	ErrDiaRutinaInvalido     = errors.New("el día excede la duración de la rutina")
-	ErrRutinaNoEditable      = errors.New("la rutina ya no está pendiente")
+	ErrRutinaNoEditable      = errors.New("la rutina ya no se puede modificar")
 )
 
 var EstadosValidos = map[string]bool{

@@ -56,8 +56,28 @@ type repositorioComentarios interface {
 	CrearComentarioEntrenador(context.Context, dominio.Actor, uint, uint, string) (dominio.ComentarioEntrenamiento, error)
 }
 
+type repositorioProgresoGuiado interface {
+	ListarProgresoGuiado(context.Context, uint, uint) ([]dominio.ResultadoEntrenamiento, error)
+}
+
+func (s *ServicioEntrenamiento) ListarProgresoGuiado(ctx context.Context, actor dominio.Actor, clienteID uint) ([]dominio.ResultadoEntrenamiento, error) {
+	if !actorValido(actor, dominio.RolEntrenador) {
+		return nil, dominio.ErrPermisoDenegado
+	}
+	repo, ok := s.repositorio.(repositorioProgresoGuiado)
+	if !ok {
+		return nil, errors.New("progreso guiado no disponible")
+	}
+	return repo.ListarProgresoGuiado(ctx, clienteID, actor.EntrenadorID)
+}
+
 type repositorioAsignacionesAutonomas interface {
 	AsignarEjercicioRutinaAutonoma(context.Context, dominio.Actor, *dominio.RutinaEjercicio) error
+}
+
+type catalogoPersonal interface {
+	ListarEjerciciosDeCliente(context.Context, uint, string, string) ([]dominio.Ejercicio, error)
+	ExisteEjercicioDeCliente(context.Context, uint, uint) (bool, error)
 }
 
 func NuevoServicioEntrenamiento(repositorio RepositorioEntrenamiento, catalogos ...CatalogoEjerciciosExterno) *ServicioEntrenamiento {
@@ -73,13 +93,37 @@ func (s *ServicioEntrenamiento) ListarEjercicios(ctx context.Context, categoria,
 }
 
 func (s *ServicioEntrenamiento) CrearEjercicio(ctx context.Context, entrada EjercicioEntrada) (dominio.Ejercicio, error) {
+	return s.crearEjercicio(ctx, entrada, nil)
+}
+
+func (s *ServicioEntrenamiento) ListarEjerciciosPersonales(ctx context.Context, actor dominio.Actor, categoria, nivel string) ([]dominio.Ejercicio, error) {
+	if !actorValido(actor, dominio.RolCliente) {
+		return nil, dominio.ErrPermisoDenegado
+	}
+	repo, ok := s.repositorio.(catalogoPersonal)
+	if !ok {
+		return nil, errors.New("catálogo personal no disponible")
+	}
+	return repo.ListarEjerciciosDeCliente(ctx, actor.ClienteID, strings.TrimSpace(categoria), strings.TrimSpace(nivel))
+}
+
+func (s *ServicioEntrenamiento) CrearEjercicioPersonal(ctx context.Context, actor dominio.Actor, entrada EjercicioEntrada) (dominio.Ejercicio, error) {
+	if !actorValido(actor, dominio.RolCliente) {
+		return dominio.Ejercicio{}, dominio.ErrPermisoDenegado
+	}
+	return s.crearEjercicio(ctx, entrada, &actor.ClienteID)
+}
+
+func (s *ServicioEntrenamiento) crearEjercicio(ctx context.Context, entrada EjercicioEntrada, propietario *uint) (dominio.Ejercicio, error) {
 	ejercicio := dominio.Ejercicio{
-		Nombre:      strings.TrimSpace(entrada.Nombre),
-		Descripcion: strings.TrimSpace(entrada.Descripcion),
-		Categoria:   strings.TrimSpace(entrada.Categoria),
-		Nivel:       strings.TrimSpace(entrada.Nivel),
-		VideoURL:    strings.TrimSpace(entrada.VideoURL),
-		Guia:        strings.TrimSpace(entrada.Guia),
+		ClientePropietarioID: propietario,
+		Equipo:               strings.TrimSpace(entrada.Equipo),
+		Nombre:               strings.TrimSpace(entrada.Nombre),
+		Descripcion:          strings.TrimSpace(entrada.Descripcion),
+		Categoria:            strings.TrimSpace(entrada.Categoria),
+		Nivel:                strings.TrimSpace(entrada.Nivel),
+		VideoURL:             strings.TrimSpace(entrada.VideoURL),
+		Guia:                 strings.TrimSpace(entrada.Guia),
 	}
 	if err := s.repositorio.CrearEjercicio(ctx, &ejercicio); err != nil {
 		return dominio.Ejercicio{}, err
@@ -116,6 +160,7 @@ func (s *ServicioEntrenamiento) ImportarEjercicioExterno(ctx context.Context, id
 	}
 	ejercicio := dominio.Ejercicio{
 		Nombre:      externo.Nombre,
+		Equipo:      limitarRunas(externo.Equipo, 160),
 		Descripcion: descripcion,
 		Categoria:   externo.Categoria,
 		Nivel:       "principiante",
@@ -131,6 +176,14 @@ func (s *ServicioEntrenamiento) ImportarEjercicioExterno(ctx context.Context, id
 		return dominio.Ejercicio{}, err
 	}
 	return ejercicio, nil
+}
+
+func limitarRunas(texto string, limite int) string {
+	runas := []rune(strings.TrimSpace(texto))
+	if len(runas) > limite {
+		runas = runas[:limite]
+	}
+	return string(runas)
 }
 
 func (s *ServicioEntrenamiento) ListarEjerciciosRutina(ctx context.Context, rutinaID uint) ([]dominio.RutinaEjercicio, error) {
@@ -170,7 +223,13 @@ func (s *ServicioEntrenamiento) AsignarEjercicioRutinaAutonoma(ctx context.Conte
 		strings.TrimSpace(entrada.RangoRPE) == "" {
 		return dominio.RutinaEjercicio{}, dominio.ErrAsignacionInvalida
 	}
-	existe, err := s.repositorio.ExisteEjercicio(ctx, entrada.EjercicioID)
+	comprobarEjercicio := s.repositorio.ExisteEjercicio
+	if catalogo, ok := s.repositorio.(catalogoPersonal); ok {
+		comprobarEjercicio = func(ctx context.Context, id uint) (bool, error) {
+			return catalogo.ExisteEjercicioDeCliente(ctx, actor.ClienteID, id)
+		}
+	}
+	existe, err := comprobarEjercicio(ctx, entrada.EjercicioID)
 	if err != nil {
 		return dominio.RutinaEjercicio{}, err
 	}

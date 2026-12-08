@@ -6,7 +6,6 @@ import {
   ChartIcon,
   ClipboardIcon,
   DumbbellIcon,
-  HelpIcon,
   HomeIcon,
   LogoutIcon,
   SparklesIcon,
@@ -44,6 +43,7 @@ const trainerLinks: { id: TrainerSection; label: string; shortLabel: string; ico
 
 const clientLinks: { id: ClientSection; label: string; shortLabel: string; icon: ReactNode }[] = [
   { id: 'overview', label: 'Mi espacio', shortLabel: 'Inicio', icon: <HomeIcon size={18} /> },
+  { id: 'today', label: 'Entrenar hoy', shortLabel: 'Entrenar', icon: <DumbbellIcon size={18} /> },
   { id: 'routines', label: 'Mis rutinas', shortLabel: 'Rutinas', icon: <DumbbellIcon size={18} /> },
   { id: 'progress', label: 'Mi progreso', shortLabel: 'Progreso', icon: <ChartIcon size={18} /> },
   { id: 'wellness', label: 'Salud y nutrición', shortLabel: 'Salud', icon: <SparklesIcon size={18} /> },
@@ -52,6 +52,9 @@ const clientLinks: { id: ClientSection; label: string; shortLabel: string; icon:
 ]
 
 function noticeTitle(tipo: string) {
+  if (tipo === 'rutina_asignada') return 'Tu entrenador te asignó una rutina'
+  if (tipo === 'plan_actualizado') return 'Tu entrenador actualizó un plan'
+  if (tipo === 'comentario_entrenador') return 'Tu entrenador dejó un comentario'
   if (tipo === 'estado_cambiado') return 'Estado actualizado'
   if (tipo === 'pago_actualizado') return 'Pago actualizado'
   if (tipo === 'rutina_creada' || tipo === 'nueva_rutina') return 'Nueva rutina'
@@ -70,8 +73,13 @@ export function Workspace({
 }: WorkspaceProps) {
   const isTrainer = profile.rol === 'entrenador'
   const links = isTrainer ? trainerLinks : clientLinks
-  const [section, setSection] = useState<TrainerSection | ClientSection>('overview')
+  const [invitedTrainer, setInvitedTrainer] = useState(() => {
+    const value = new URLSearchParams(window.location.search).get('entrenador')
+    return !isTrainer && value && /^[1-9]\d*$/.test(value) ? value : ''
+  })
+  const [section, setSection] = useState<TrainerSection | ClientSection>(invitedTrainer ? 'routines' : 'overview')
   const [focusedClientId, setFocusedClientId] = useState<number | null>(null)
+  const [workoutRoutineId, setWorkoutRoutineId] = useState<number>()
   const currentLabel = links.find((link) => link.id === section)?.label ?? 'Resumen'
 
   function navigateTrainer(nextSection: TrainerSection, clientId?: number) {
@@ -86,29 +94,22 @@ export function Workspace({
           <span className="brand-mark">G</span>
           <span>gymcoach<span className="brand-dot">.</span></span>
         </a>
-        <div className="sidebar-caption">ESPACIO DE TRABAJO</div>
+        <div className="sidebar-caption">{isTrainer ? 'Área de entrenador' : 'Área de cliente'}</div>
         <nav className="side-nav" aria-label="Navegación principal">
           {links.map((link) => (
             <button
               type="button"
               key={link.id}
               className={`nav-link ${section === link.id ? 'nav-active' : ''}`}
+              aria-current={section === link.id ? 'page' : undefined}
               onClick={() => setSection(link.id)}
             >
               <span className="nav-icon">{link.icon}</span>
               <span>{link.label}</span>
-              {section === link.id && <i />}
             </button>
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <div className="sidebar-help">
-            <span className="help-mark" aria-hidden="true"><HelpIcon size={14} /></span>
-            <div>
-              <strong>¿Necesitas ayuda?</strong>
-              <small>Usa el Asistente IA o mantén tus rutinas al día.</small>
-            </div>
-          </div>
           <div className="profile-menu">
             <span className="avatar avatar-dark">{userInitials(profile.nombre)}</span>
             <div className="profile-meta">
@@ -129,7 +130,6 @@ export function Workspace({
             <span>gymcoach<span className="brand-dot">.</span></span>
           </a>
           <div className="topbar-title-group">
-            <span className="breadcrumbs">GYMCOACH <span>/</span> {currentLabel.toUpperCase()}</span>
             <strong>{currentLabel}</strong>
           </div>
           <div className="topbar-actions">
@@ -172,16 +172,26 @@ export function Workspace({
             />
             : <ClientWorkspace
               section={section as ClientSection}
+              workoutRoutineId={workoutRoutineId}
+              invitedTrainer={invitedTrainer}
+              onInvitationUsed={() => {
+                const url = new URL(window.location.href)
+                url.searchParams.delete('entrenador')
+                window.history.replaceState(null, '', url)
+                setInvitedTrainer('')
+              }}
               token={token}
               profile={profile}
               liveRevision={liveRevision}
-              onNavigate={(next) => setSection(next)}
+              onNavigate={(next, routineId) => {
+                if (next === 'today') setWorkoutRoutineId(routineId)
+                setSection(next)
+              }}
             />}
         </div>
 
         <footer className="workspace-footer">
-          <span>GymCoach · Entrenamiento con intención</span>
-          <span>La información de tu cuenta se muestra según tus permisos.</span>
+          <span>GymCoach</span>
         </footer>
       </main>
 
@@ -191,6 +201,7 @@ export function Workspace({
             type="button"
             key={link.id}
             className={`mobile-nav-item ${section === link.id ? 'mobile-nav-active' : ''}`}
+            aria-current={section === link.id ? 'page' : undefined}
             onClick={() => setSection(link.id)}
           >
             {link.icon}

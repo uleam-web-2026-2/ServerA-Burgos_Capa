@@ -37,18 +37,26 @@ export function ClientWellnessPage({ token, liveRevision }: { token: string; liv
   const [carbsPer100, setCarbsPer100] = useState('')
   const [fatPer100, setFatPer100] = useState('')
 
-  const [today] = useState(() => new Date().toDateString())
+  const [mealDate, setMealDate] = useState('')
+  const [today] = useState(() => localDateKey(new Date()))
+  const summaryDate = mealDate || today
+  const todayCalories = (meals.data ?? []).reduce((total, entry) =>
+    entry.consumido_en && localDateKey(new Date(entry.consumido_en)) === today ? total + entry.calorias_kcal : total, 0)
 
-  const todaysNutrition = useMemo(() => {
-    return (meals.data ?? []).filter((entry) =>
-      entry.consumido_en && new Date(entry.consumido_en).toDateString() === today,
+  const filteredMeals = useMemo(() => (meals.data ?? []).filter((entry) =>
+    !mealDate || (entry.consumido_en && localDateKey(new Date(entry.consumido_en)) === mealDate),
+  ), [meals.data, mealDate])
+
+  const dailyNutrition = useMemo(() => {
+    return filteredMeals.filter((entry) =>
+      entry.consumido_en && localDateKey(new Date(entry.consumido_en)) === summaryDate,
     ).reduce((total, entry) => ({
       calories: total.calories + entry.calorias_kcal,
       protein: total.protein + entry.proteina_g,
       carbs: total.carbs + entry.carbohidratos_g,
       fat: total.fat + entry.grasa_g,
     }), { calories: 0, protein: 0, carbs: 0, fat: 0 })
-  }, [meals.data, today])
+  }, [filteredMeals, summaryDate])
 
   async function saveMeasurement(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -153,6 +161,19 @@ export function ClientWellnessPage({ token, liveRevision }: { token: string; liv
         description="Registra tus medidas y alimentos. Estos datos son orientativos y no sustituyen una evaluación profesional."
       />
 
+      <section className="wellness-hero" aria-label="Resumen de bienestar">
+        <div className="wellness-hero-copy">
+          <span className="wellness-hero-kicker">TU PROGRESO, TU RITMO</span>
+          <h2>Construye habitos que puedas sostener.</h2>
+          <p>Registra tus avances, entiende tus datos y llega a cada entrenamiento con un plan claro.</p>
+        </div>
+        <div className="wellness-hero-stats">
+          <div><strong>{measurements.data?.length ?? 0}</strong><span>mediciones</span></div>
+          <div><strong>{meals.data?.length ?? 0}</strong><span>registros de comida</span></div>
+          <div><strong>{Math.round(todayCalories)}</strong><span>kcal hoy</span></div>
+        </div>
+      </section>
+
       <section className="panel wellness-panel">
         <div className="panel-heading">
           <div><span className="eyebrow">EVALUACIÓN INICIAL</span><h2>Tu perfil</h2></div>
@@ -218,12 +239,9 @@ export function ClientWellnessPage({ token, liveRevision }: { token: string; liv
       <section className="panel wellness-panel">
         <div className="panel-heading">
           <div><span className="eyebrow">ALIMENTACIÓN</span><h2>Diario de alimentos</h2></div>
-          <span className="source-tag">Hoy: {Math.round(todaysNutrition.calories)} kcal</span>
-        </div>
-        <div className="mini-kpi-grid">
-          <div className="mini-kpi"><span>Proteína</span><strong>{todaysNutrition.protein.toFixed(1)} g</strong></div>
-          <div className="mini-kpi"><span>Carbohidratos</span><strong>{todaysNutrition.carbs.toFixed(1)} g</strong></div>
-          <div className="mini-kpi"><span>Grasa</span><strong>{todaysNutrition.fat.toFixed(1)} g</strong></div>
+          {!meals.loading && !meals.error && (
+            <span className="source-tag">{mealDate ? 'Día seleccionado' : 'Hoy'}: {Math.round(dailyNutrition.calories)} kcal</span>
+          )}
         </div>
         <form className="wellness-lookup" onSubmit={(event) => void lookupProduct(event)}>
           <label>
@@ -250,23 +268,46 @@ export function ClientWellnessPage({ token, liveRevision }: { token: string; liv
             {!product && <span className="optional food-manual-note">Sin producto seleccionado, los valores se guardarán como entrada manual.</span>}
           </div>
         </form>
+        <div className="panel-heading">
+          <h3>Historial de alimentos</h3>
+          <span className="source-tag">Hasta 100 registros recientes</span>
+        </div>
+        <div className="wellness-lookup">
+          <label>
+            Fecha del registro
+            <input type="date" value={mealDate} onChange={(event) => setMealDate(event.target.value)} />
+          </label>
+          {mealDate && <button type="button" className="button button-quiet button-small" onClick={() => setMealDate('')}>Todas las fechas</button>}
+        </div>
+        {!meals.loading && !meals.error && (
+          <div className="mini-kpi-grid" aria-label={mealDate ? 'Nutrientes del día seleccionado' : 'Nutrientes de hoy'}>
+            <div className="mini-kpi"><span>Proteína</span><strong>{dailyNutrition.protein.toFixed(1)} g</strong></div>
+            <div className="mini-kpi"><span>Carbohidratos</span><strong>{dailyNutrition.carbs.toFixed(1)} g</strong></div>
+            <div className="mini-kpi"><span>Grasa</span><strong>{dailyNutrition.fat.toFixed(1)} g</strong></div>
+          </div>
+        )}
         {meals.loading && <LoadingState label="Cargando diario…" />}
         {meals.error && <ErrorState error={meals.error} onRetry={() => meals.reload()} />}
-        {!meals.loading && !meals.error && meals.data?.length === 0 && (
-          <EmptyState title="Tu diario está vacío" description="Busca un producto por código o registra sus nutrientes manualmente." />
+        {!meals.loading && !meals.error && filteredMeals.length === 0 && (
+          <EmptyState
+            title={mealDate ? 'No hay registros recientes en esa fecha' : 'Tu diario está vacío'}
+            description={mealDate ? 'Selecciona otra fecha o vuelve a todas las fechas.' : 'Busca un producto por código o registra sus nutrientes manualmente.'}
+          />
         )}
-        {meals.data && meals.data.length > 0 && (
+        {filteredMeals.length > 0 && (
           <div className="table-wrap">
             <table>
-              <thead><tr><th>Fecha</th><th>Alimento</th><th>Porción</th><th>Calorías</th><th>Proteína</th><th>Fuente</th></tr></thead>
+              <thead><tr><th>Fecha</th><th>Alimento</th><th>Porción</th><th>Calorías</th><th>Proteína</th><th>Carbohidratos</th><th>Grasa</th><th>Fuente</th></tr></thead>
               <tbody>
-                {meals.data.map((entry) => (
+                {filteredMeals.map((entry) => (
                   <tr key={entry.id}>
                     <td>{formatDate(entry.consumido_en)}</td>
                     <td><strong>{entry.nombre}</strong>{entry.marca && <small className="block-note">{entry.marca}</small>}</td>
                     <td>{entry.cantidad_gramos} g</td>
                     <td>{Math.round(entry.calorias_kcal)} kcal</td>
                     <td>{entry.proteina_g.toFixed(1)} g</td>
+                    <td>{entry.carbohidratos_g.toFixed(1)} g</td>
+                    <td>{entry.grasa_g.toFixed(1)} g</td>
                     <td>{entry.fuente === 'open_food_facts' ? 'Open Food Facts' : 'Manual'}</td>
                   </tr>
                 ))}
@@ -336,7 +377,7 @@ function WellnessProfileForm({
       {error && <div className="alert alert-error" role="alert">{error}</div>}
       {notice && <div className="alert alert-success" role="status">{notice}</div>}
       {trainersError && <ErrorState error={trainersError} onRetry={onRetryTrainers} />}
-      <form className="form-grid wellness-form" onSubmit={(event) => void saveProfile(event)}>
+      <form className="form-grid wellness-form profile-form" onSubmit={(event) => void saveProfile(event)}>
         <label>
           Modalidad de entrenamiento
           <select value={mode} onChange={(event) => {
@@ -371,6 +412,10 @@ function WellnessProfileForm({
             <span>Autorizo compartir mi estatura, objetivo y mediciones corporales con el entrenador elegido. Puedo retirar este permiso cuando quiera. Mi diario de alimentos no se comparte.</span>
           </label>
         )}
+        <div className="profile-guidance span-two">
+          <span className="profile-guidance-dot" aria-hidden="true" />
+          <span><strong>Consejo de GymCoach</strong> Manten tu objetivo concreto y actualiza tus medidas cuando tengas una nueva medicion.</span>
+        </div>
         <div className="span-two">
           <button type="submit" className="button button-primary button-small" disabled={busy}>
             {busy ? 'Guardando…' : 'Guardar perfil'}
@@ -383,6 +428,12 @@ function WellnessProfileForm({
 
 function optionalNumber(value: string): number | null {
   return value.trim() === '' ? null : Number(value)
+}
+
+function localDateKey(date: Date) {
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${date.getFullYear()}-${month}-${day}`
 }
 
 function formatDate(value?: string) {

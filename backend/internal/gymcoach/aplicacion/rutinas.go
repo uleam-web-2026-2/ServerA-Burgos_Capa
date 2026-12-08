@@ -77,6 +77,9 @@ func (s *ServicioRutinas) Listar(ctx context.Context, estado string, entrenadorI
 
 func (s *ServicioRutinas) Crear(ctx context.Context, entrada RutinaEntrada, creadoPor string, entrenadorID uint) (RutinaSalida, error) {
 	rutina := entrada.AModelo()
+	if entrenadorID != 0 {
+		rutina.EntrenadorAutorID = &entrenadorID
+	}
 	rutina.Estado = "pendiente"
 	if err := s.repositorio.CrearRutina(ctx, &rutina); err != nil {
 		return RutinaSalida{}, err
@@ -189,6 +192,7 @@ func (s *ServicioRutinas) CrearPropia(ctx context.Context, actor dominio.Actor, 
 		return RutinaSalida{}, errors.New("el repositorio no admite operaciones por propietario")
 	}
 	rutina := entrada.AModelo()
+	rutina.EntrenadorAutorID = &actor.EntrenadorID
 	rutina.Estado = "pendiente"
 	if err := repo.CrearRutinaPropia(ctx, actor, &rutina); err != nil {
 		return RutinaSalida{}, err

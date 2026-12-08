@@ -149,6 +149,7 @@ func main() {
 		httpRutas.Use(middleware.Timeout(cfg.TiempoEspera))
 		httpRutas.With(limitadorLoginConProxies(cfg.ProxiesConfiables)).Post("/login", login.Login) // pública: limitada a 5 intentos por IP y minuto
 		(&gymcoach.Manejador{
+			AvisosCliente:         avisos,
 			ServicioClientes:      servicioClientes,
 			ServicioRutinas:       servicioRutinas,
 			ServicioEntrenamiento: servicioEntrenamiento,
@@ -292,27 +293,41 @@ func ejecutarMigraciones(db *gorm.DB, cargarDatosDemo bool) error {
 	if err := db.AutoMigrate(&dominio.Cliente{}); err != nil {
 		return fmt.Errorf("no se pudo migrar la tabla de clientes: %w", err)
 	}
-	if err := db.AutoMigrate(&dominio.Rutina{}); err != nil {
-		return fmt.Errorf("no se pudo migrar la tabla de rutinas: %w", err)
-	}
-	if err := db.AutoMigrate(
-		&dominio.Ejercicio{},
-		&dominio.RutinaEjercicio{},
-		&dominio.ResultadoEntrenamiento{},
-		&dominio.PerfilBienestar{},
-		&dominio.MedicionCorporal{},
-		&dominio.RegistroAlimentacion{},
-		&dominio.SesionEntrenamiento{},
-		&dominio.EventoEmbudo{},
-		&dominio.OrdenPago{},
-	); err != nil {
-		return fmt.Errorf("no se pudieron migrar los módulos de entrenamiento y pagos: %w", err)
+	if err := db.Transaction(func(tx *gorm.DB) error {
+		heredadas := tx.Migrator().HasTable(&dominio.Rutina{}) && !tx.Migrator().HasColumn(&dominio.Rutina{}, "entrenador_autor_id")
+		if err := tx.AutoMigrate(
+			&dominio.Rutina{}, &dominio.Ejercicio{}, &dominio.RutinaEjercicio{},
+			&dominio.ResultadoEntrenamiento{}, &dominio.PlantillaRutina{},
+			&dominio.PlantillaRutinaEjercicio{}, &dominio.ComentarioEntrenamiento{},
+			&dominio.PerfilBienestar{}, &dominio.MedicionCorporal{}, &dominio.RegistroAlimentacion{},
+			&dominio.SesionEntrenamiento{}, &dominio.EventoEmbudo{}, &dominio.OrdenPago{},
+		); err != nil {
+			return err
+		}
+		if !heredadas {
+			return nil
+		}
+		// Conserva el acceso histórico de entrenadores cuando el plan era visible
+		// y no contiene ejercicios guardados en un catálogo personal.
+		return tx.Exec(`
+			UPDATE rutinas r SET entrenador_autor_id = c.entrenador_id
+			FROM clientes c WHERE c.id = r.cliente_id AND c.modalidad_entrenamiento = 'guiado'
+			AND NOT EXISTS (
+				SELECT 1 FROM rutina_ejercicios re JOIN ejercicios e ON e.id = re.ejercicio_id
+				WHERE re.rutina_id = r.id AND e.cliente_propietario_id IS NOT NULL
+			)
+		`).Error
+	}); err != nil {
+		return fmt.Errorf("no se pudo migrar la autoría de las rutinas: %w", err)
 	}
 	if err := db.AutoMigrate(&sesion.Usuario{}); err != nil {
 		return fmt.Errorf("no se pudo migrar la tabla de usuarios: %w", err)
 	}
 	if err := agregarRestriccionesUsuarios(db); err != nil {
 		return fmt.Errorf("no se pudieron crear las relaciones de usuarios: %w", err)
+	}
+	if err := repositorio.SembrarCatalogoBase(db); err != nil {
+		return fmt.Errorf("no se pudo cargar el catálogo básico de ejercicios: %w", err)
 	}
 	if cargarDatosDemo {
 		if err := repositorio.Sembrar(db); err != nil {
