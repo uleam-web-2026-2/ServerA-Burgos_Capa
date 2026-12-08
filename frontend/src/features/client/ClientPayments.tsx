@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { apiRequest, type OrdenPago, useApiData } from './api'
-import { CardIcon, ClockIcon, RefreshIcon } from './icons'
-import { ConfirmDialog, EmptyState, ErrorState, LoadingState, PageHeading, StatusPill } from './ui'
+import { apiRequest, type OrdenPago, useApiData } from '../../services/api'
+import { CardIcon, ClockIcon, RefreshIcon } from '../../components/icons'
+import { ConfirmDialog, EmptyState, ErrorState, LoadingState, PageHeading, StatusPill } from '../../components/ui'
 
 interface PlanOption {
   id: string
@@ -82,7 +82,9 @@ export function PaymentsPage({ token, liveRevision }: { token: string; liveRevis
         },
       })
       setCard('')
-      setNotice(`Orden #${order.id} creada (${order.estado.replace(/_/g, ' ')}). El estado final se actualizará automáticamente.`)
+      setNotice(method === 'tarjeta'
+        ? `Orden #${order.id} enviada. Consulta el resultado del simulador en Tus órdenes.`
+        : `Orden #${order.id} creada. Esta modalidad de prueba admite cancelación y vencimiento.`)
       orders.reload()
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'No se pudo crear la orden.')
@@ -205,14 +207,14 @@ export function PaymentsPage({ token, liveRevision }: { token: string; liveRevis
             {method === 'deuna' && (
               <div className="method-hint">
                 <ClockIcon size={16} />
-                <span>La orden quedará en estado <strong>pendiente</strong> con una vigencia de <strong>24 horas</strong> para completar la confirmación.</span>
+                <span>La orden de prueba vence en <strong>24 horas</strong>. La confirmación de transferencias DeUna aún no está habilitada.</span>
               </div>
             )}
 
             {method === 'efectivo' && (
               <div className="method-hint">
                 <ClockIcon size={16} />
-                <span>La orden quedará en estado <strong>pendiente</strong> con una vigencia de <strong>2 horas</strong> para completar el pago en efectivo.</span>
+                <span>La orden de prueba vence en <strong>2 horas</strong>. La confirmación de recepción de efectivo aún no está habilitada.</span>
               </div>
             )}
 

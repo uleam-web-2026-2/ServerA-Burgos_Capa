@@ -136,6 +136,7 @@ services:
     restart: "no"
 
   pagos:
+    restart: unless-stopped
     build:
       context: ./pagos
     depends_on:

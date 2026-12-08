@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
-import { apiRequest, type Cliente, type Ejercicio, type PlantillaRutina, useApiData } from './api'
-import { EmptyState, ErrorState, LoadingState, PageHeading } from './ui'
+import { apiRequest, type Cliente, type Ejercicio, type PlantillaRutina, useApiData } from '../../services/api'
+import { EmptyState, ErrorState, LoadingState, PageHeading } from '../../components/ui'
 
 interface EjercicioPlantillaEntrada {
   ejercicio_id: number

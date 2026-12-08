@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { apiRequest, type EjercicioRutina, type Rutina, useApiData } from './api'
-import { ClipboardIcon, RefreshIcon, SparklesIcon, TrashIcon } from './icons'
+import { apiRequest, type EjercicioRutina, type Rutina, useApiData } from '../../services/api'
+import { ClipboardIcon, RefreshIcon, SparklesIcon, TrashIcon } from '../../components/icons'
 import { generateOfflineGymResponse } from './offlineGymAI'
-import { PageHeading } from './ui'
+import { PageHeading } from '../../components/ui'
 
 interface ChatMessage {
   id: string

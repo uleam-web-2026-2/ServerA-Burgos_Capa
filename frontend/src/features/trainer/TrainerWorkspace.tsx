@@ -1,6 +1,6 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
-import { apiRequest, decodeProfile, useApiData } from './api'
-import type { Cliente, Ejercicio, EjercicioRutina, PropuestaRutina, RespuestaPropuestaRutina, Rutina, SessionProfile } from './api'
+import { apiRequest, decodeProfile, useApiData } from '../../services/api'
+import type { Cliente, Ejercicio, EjercicioRutina, PropuestaRutina, RespuestaPropuestaRutina, Rutina, SessionProfile } from '../../services/api'
 import {
   ChartIcon,
   CheckCircleIcon,
@@ -15,12 +15,12 @@ import {
   TrashIcon,
   UsersIcon,
   VideoIcon,
-} from './icons'
-import { GymAssistant } from './GymAssistant'
+} from '../../components/icons'
+import { GymAssistant } from '../assistant/GymAssistant'
 import { ExercisesPage } from './TrainerExercises'
 import { ProgressPage } from './TrainerProgress'
 import { TrainerTemplates } from './TrainerTemplates'
-import { ConfirmDialog, EmptyState, ErrorState, LoadingState, PageHeading, SkeletonCards, StatusPill } from './ui'
+import { ConfirmDialog, EmptyState, ErrorState, LoadingState, PageHeading, SkeletonCards, StatusPill } from '../../components/ui'
 
 export type TrainerSection = 'overview' | 'clients' | 'routines' | 'templates' | 'exercises' | 'progress' | 'assistant'
 

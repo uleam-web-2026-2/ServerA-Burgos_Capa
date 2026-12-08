@@ -1,4 +1,4 @@
-import type { EjercicioRutina, Rutina } from './api'
+import type { EjercicioRutina, Rutina } from '../../services/api'
 
 export interface OfflineQueryContext {
   role: 'entrenador' | 'cliente'

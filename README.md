@@ -110,34 +110,34 @@ equivale por sí misma a verificar que el usuario controla el correo ingresado.
 La API GymCoach es propia. No es una API descargada de Render. Algunas rutas
 principales:
 
-| Ruta                                  | Uso                                                                                        |
-| ------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `GET /salud`                        | Comprueba que el proceso HTTP responde; no garantiza que PostgreSQL o Redis estén listos. |
-| `POST /registro`                    | Registro público de una cuenta de cliente.                                                |
-| `POST /login`                       | Inicio de sesión con `usuario` y `clave`; devuelve un JWT.                            |
-| `GET/POST /mis/rutinas`             | Consulta rutinas o crea una rutina propia en modo autónomo.                                |
-| `POST /mis/rutinas/propuestas`      | Genera un borrador de rutina autónoma con IA; no se guarda hasta que el cliente lo acepte. |
-| `POST /mis/rutinas/propuestas/aplicar` | Valida y crea atómicamente la propuesta aceptada por el cliente.                        |
-| `POST /mis/rutinas/{id}/ejercicios` | Agrega un ejercicio a una rutina propia autónoma pendiente o en progreso. |
-| `GET/POST /mis/ejercicios` | Consulta el catálogo común y los ejercicios propios, o guarda un ejercicio personal. |
-| `PATCH /mi/modalidad` | Cambia entre entrenar por cuenta propia o con un entrenador, sin requerir mediciones. |
-| `POST /clientes/{id}/rutinas/propuestas` | Genera un borrador para un cliente guiado del entrenador autenticado.                 |
-| `POST /clientes/{id}/rutinas/propuestas/aplicar` | Aprueba y asigna la propuesta al cliente guiado, validando propiedad y catálogo. |
-| `GET /entrenadores/disponibles`     | Nombres de entrenadores para que el cliente elija el modo guiado.                          |
-| `/clientes`, `/rutinas`           | Gestión de clientes y rutinas, según rol y propiedad.                                    |
-| `/ejercicios`, `/ejercicios/wger` | Catálogo local y búsqueda externa de ejercicios.                                         |
-| `/rutinas/{id}/resultados`          | Registro de entrenamiento por el cliente dueño.                                           |
-| `GET/PUT /mi/perfil-bienestar`      | Consulta y actualización de modalidad, entrenador elegido, objetivo, estatura y consentimiento. |
-| `GET/POST /mi/mediciones`           | Historial de peso y mediciones corporales declaradas por el cliente.                     |
-| `GET/POST /mi/alimentacion`         | Historial privado de alimentos y sus nutrientes por porción.                             |
-| `GET /alimentos/open-food-facts`    | Busca un producto por código de barras; limitada a 10 consultas por usuario y minuto.     |
-| `GET/POST /mi/sesiones`             | Consulta y registra sesiones cronometradas del cliente.                                  |
-| `GET /clientes/{id}/bienestar`      | Perfil y mediciones de un cliente, solo para su entrenador y con consentimiento vigente. |
-| `/ordenes-pago`                     | Creación y consulta de órdenes de pago simuladas.                                        |
-| `POST /reservas/interpretar`        | Interpretación de texto mediante el proveedor IA configurado.                             |
-| `POST /graphql`                     | Consultas de informes para entrenadores autenticados.                                      |
-| `/mcp`                              | JSON-RPC con herramientas de clientes y rutinas; requiere Bearer.                          |
-| `/ws` y `POST /ws/ticket`         | Notificaciones en tiempo real con ticket de uso único.                                    |
+| Ruta                                               | Uso                                                                                              |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `GET /salud`                                     | Comprueba que el proceso HTTP responde; no garantiza que PostgreSQL o Redis estén listos.       |
+| `POST /registro`                                 | Registro público de una cuenta de cliente.                                                      |
+| `POST /login`                                    | Inicio de sesión con `usuario` y `clave`; devuelve un JWT.                                  |
+| `GET/POST /mis/rutinas`                          | Consulta rutinas o crea una rutina propia en modo autónomo.                                     |
+| `POST /mis/rutinas/propuestas`                   | Genera un borrador de rutina autónoma con IA; no se guarda hasta que el cliente lo acepte.      |
+| `POST /mis/rutinas/propuestas/aplicar`           | Valida y crea atómicamente la propuesta aceptada por el cliente.                                |
+| `POST /mis/rutinas/{id}/ejercicios`              | Agrega un ejercicio a una rutina propia autónoma pendiente o en progreso.                       |
+| `GET/POST /mis/ejercicios`                       | Consulta el catálogo común y los ejercicios propios, o guarda un ejercicio personal.           |
+| `PATCH /mi/modalidad`                            | Cambia entre entrenar por cuenta propia o con un entrenador, sin requerir mediciones.            |
+| `POST /clientes/{id}/rutinas/propuestas`         | Genera un borrador para un cliente guiado del entrenador autenticado.                            |
+| `POST /clientes/{id}/rutinas/propuestas/aplicar` | Aprueba y asigna la propuesta al cliente guiado, validando propiedad y catálogo.                |
+| `GET /entrenadores/disponibles`                  | Nombres de entrenadores para que el cliente elija el modo guiado.                                |
+| `/clientes`, `/rutinas`                        | Gestión de clientes y rutinas, según rol y propiedad.                                          |
+| `/ejercicios`, `/ejercicios/wger`              | Catálogo local y búsqueda externa de ejercicios.                                               |
+| `/rutinas/{id}/resultados`                       | Registro de entrenamiento por el cliente dueño.                                                 |
+| `GET/PUT /mi/perfil-bienestar`                   | Consulta y actualización de modalidad, entrenador elegido, objetivo, estatura y consentimiento. |
+| `GET/POST /mi/mediciones`                        | Historial de peso y mediciones corporales declaradas por el cliente.                             |
+| `GET/POST /mi/alimentacion`                      | Historial privado de alimentos y sus nutrientes por porción.                                    |
+| `GET /alimentos/open-food-facts`                 | Busca un producto por código de barras; limitada a 10 consultas por usuario y minuto.           |
+| `GET/POST /mi/sesiones`                          | Consulta y registra sesiones cronometradas del cliente.                                          |
+| `GET /clientes/{id}/bienestar`                   | Perfil y mediciones de un cliente, solo para su entrenador y con consentimiento vigente.         |
+| `/ordenes-pago`                                  | Creación y consulta de órdenes de pago simuladas.                                              |
+| `POST /reservas/interpretar`                     | Interpretación de texto mediante el proveedor IA configurado.                                   |
+| `POST /graphql`                                  | Consultas de informes para entrenadores autenticados.                                            |
+| `/mcp`                                           | JSON-RPC con herramientas de clientes y rutinas; requiere Bearer.                                |
+| `/ws` y `POST /ws/ticket`                      | Notificaciones en tiempo real con ticket de uso único.                                          |
 
 El usuario inicia sesión y obtiene un JWT firmado. Las rutas privadas esperan
 `Authorization: Bearer <token>` y autorizan por rol y perfil propietario.

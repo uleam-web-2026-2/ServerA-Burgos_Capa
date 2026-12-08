@@ -7,8 +7,8 @@ import {
   type ProductoAlimenticio,
   type RegistroAlimentacion,
   useApiData,
-} from './api'
-import { EmptyState, ErrorState, LoadingState, PageHeading } from './ui'
+} from '../../services/api'
+import { EmptyState, ErrorState, LoadingState, PageHeading } from '../../components/ui'
 
 export function ClientWellnessPage({ token, liveRevision }: { token: string; liveRevision: number }) {
   const profile = useApiData<PerfilBienestar>('/mi/perfil-bienestar', token, liveRevision)

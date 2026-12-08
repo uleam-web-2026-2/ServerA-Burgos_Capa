@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { apiRequest, visitorId, visitorSource } from './api'
-import { DumbbellIcon, SparklesIcon, UsersIcon } from './icons'
+import { apiRequest, visitorId, visitorSource } from '../../services/api'
+import { DumbbellIcon, SparklesIcon, UsersIcon } from '../../components/icons'
 
 type AuthMode = 'home' | 'login' | 'register'
 

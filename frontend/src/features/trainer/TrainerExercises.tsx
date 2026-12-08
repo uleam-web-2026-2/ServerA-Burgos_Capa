@@ -1,9 +1,9 @@
 import { useMemo, useState, type FormEvent } from 'react'
-import { apiRequest, type Ejercicio, useApiData } from './api'
-import { CloseIcon, DumbbellIcon, ExternalLinkIcon, SearchIcon, VideoIcon } from './icons'
-import { EmptyState, ErrorState, LoadingState, PageHeading } from './ui'
-import { catalogOptions, exerciseEquipment, normalizeExerciseText, usesEquipment } from './exerciseCatalog'
-import { ExerciseGuide } from './ExerciseGuide'
+import { apiRequest, type Ejercicio, useApiData } from '../../services/api'
+import { CloseIcon, DumbbellIcon, ExternalLinkIcon, SearchIcon, VideoIcon } from '../../components/icons'
+import { EmptyState, ErrorState, LoadingState, PageHeading } from '../../components/ui'
+import { catalogOptions, exerciseEquipment, normalizeExerciseText, usesEquipment } from '../exercises/exerciseCatalog'
+import { ExerciseGuide } from '../exercises/ExerciseGuide'
 
 interface ExternalExercise {
   id: string

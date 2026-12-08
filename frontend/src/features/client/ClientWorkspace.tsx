@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
-import { apiRequest, type Ejercicio, type EjercicioRutina, type EntrenadorDisponible, type OrdenPago, type PerfilBienestar, type PropuestaRutina, type RespuestaPropuestaRutina, type ResultadoEntrenamiento, type Rutina, type SesionEntrenamiento, type SessionProfile, useApiData } from './api'
+import { apiRequest, type Ejercicio, type EjercicioRutina, type EntrenadorDisponible, type OrdenPago, type PerfilBienestar, type PropuestaRutina, type RespuestaPropuestaRutina, type ResultadoEntrenamiento, type Rutina, type SesionEntrenamiento, type SessionProfile, useApiData } from '../../services/api'
 import { PaymentsPage } from './ClientPayments'
 import { ClientWellnessPage } from './ClientWellness'
-import { GymAssistant } from './GymAssistant'
+import { GymAssistant } from '../assistant/GymAssistant'
+import { readDraft, startWorkout } from './workoutDraft'
 import { WorkoutToday } from './WorkoutToday'
-import { ExerciseLibrary } from './ExerciseLibrary'
-import { ExerciseGuide, ExerciseGuideContent } from './ExerciseGuide'
-import { techniqueVideo } from './exerciseMedia'
-import { catalogOptions, exerciseEquipment, usesEquipment } from './exerciseCatalog'
+import { ExerciseLibrary } from '../exercises/ExerciseLibrary'
+import { ExerciseGuide, ExerciseGuideContent } from '../exercises/ExerciseGuide'
+import { techniqueVideo } from '../exercises/exerciseMedia'
+import { catalogOptions, exerciseEquipment, usesEquipment } from '../exercises/exerciseCatalog'
 import {
   CheckCircleIcon,
   ChartIcon,
@@ -18,11 +19,10 @@ import {
   PauseIcon,
   PlayIcon,
   RefreshIcon,
-  SparklesIcon,
   TimerIcon,
   VideoIcon,
-} from './icons'
-import { ConfirmDialog, EmptyState, ErrorState, LoadingState, PageHeading, SkeletonCards, StatusPill } from './ui'
+} from '../../components/icons'
+import { ConfirmDialog, EmptyState, ErrorState, LoadingState, PageHeading, SkeletonCards, StatusPill } from '../../components/ui'
 
 export type ClientSection = 'overview' | 'today' | 'routines' | 'library' | 'progress' | 'wellness' | 'payments' | 'assistant'
 
@@ -111,6 +111,12 @@ function ClientOverview({
     return ready.find((r) => r.estado === 'en_progreso') ?? ready.find((r) => r.estado === 'pendiente') ?? ready[0] ?? null
   }, [routines.data])
 
+  const draft = readDraft(profile.id)
+  const routine = draft ? routines.data?.find((item) => item.id === draft.routineId) : focusRoutine
+  const day = draft?.day ?? routine?.dias_con_ejercicios?.[0]
+  const wellness = useApiData<PerfilBienestar>(routines.data && !routine && !draft ? '/mi/perfil-bienestar' : null, token)
+  const guided = wellness.data?.modalidad_entrenamiento === 'guiado'
+
   return (
     <>
       <PageHeading
@@ -129,31 +135,24 @@ function ClientOverview({
         />
       )}
 
-      <section className="panel welcome-panel client-welcome">
+      {(draft || routines.data) && <section className="panel welcome-panel client-welcome">
         <div>
-          {focusRoutine && <span className="eyebrow">Siguiente entrenamiento</span>}
-          <h2>{focusRoutine ? focusRoutine.titulo : 'Prepara tu próximo entrenamiento'}</h2>
-          <p>
-            {focusRoutine
-              ? `${focusRoutine.dias_semana} días/semana · ${focusRoutine.descripcion}`
-              : 'Abre Mis rutinas para armar un plan o revisar el que te asignó tu entrenador.'}
-          </p>
-          {onNavigate && (
-            <div className="quick-actions">
-              <button type="button" className="button button-primary button-small" onClick={() => onNavigate(focusRoutine ? 'today' : 'routines', focusRoutine?.id)}>
-                <DumbbellIcon size={14} /> {focusRoutine ? 'Entrenar hoy' : 'Ver mis rutinas'}
-              </button>
-              <button type="button" className="button button-quiet button-small" onClick={() => onNavigate('payments')}>
-                Revisar pagos
-              </button>
-              <button type="button" className="button button-quiet button-small" onClick={() => onNavigate('assistant')}>
-                <SparklesIcon size={14} /> Preguntar al Asistente IA
-              </button>
-            </div>
-          )}
+          <span className="eyebrow">{draft ? 'Sesión en curso' : 'Siguiente entrenamiento'}</span>
+          <h2>{routine?.titulo ?? (draft ? 'Tu entrenamiento' : 'Prepara tu próximo entrenamiento')}</h2>
+          <p>{day ? `Día ${day} del plan${draft ? ` · Series registradas: ${draft.sets.length}` : ''}`
+            : guided ? 'Revisa el plan asignado y tu vinculación con el entrenador.'
+            : wellness.data ? 'Abre una rutina personal y agrega ejercicios al día que vas a entrenar.'
+            : 'Revisa tus rutinas y sus días de entrenamiento.'}</p>
+          {onNavigate && <button type="button" className="button button-primary" onClick={() => {
+            if (draft) onNavigate('today', draft.routineId)
+            else if (routine && day) {
+              startWorkout(profile.id, routine.id, day)
+              onNavigate('today', routine.id)
+            } else onNavigate('routines')
+          }}><DumbbellIcon size={18} /> {draft ? 'Continuar sesión' : day ? 'Empezar entrenamiento' : guided ? 'Revisar mi plan' : 'Abrir mis rutinas'}</button>}
         </div>
         <div className="welcome-symbol" aria-hidden="true"><DumbbellIcon size={74} /></div>
-      </section>
+      </section>}
 
       <div className="metric-grid metric-grid-four">
         <MetricCard label="Rutinas asignadas" value={routines.data ? stats.total : '—'} icon={<ClipboardIcon size={17} />} detail="Tu plan personal" />
@@ -185,7 +184,7 @@ function ClientOverview({
             </table>
           </div>
         ) : !routines.loading && (
-          <EmptyState title="Aún no tienes una rutina" description="Cuando tu entrenador asigne un plan, lo encontrarás aquí." />
+          <EmptyState title="Aún no tienes una rutina" description="Aquí aparecerán tus planes personales y las rutinas asignadas." />
         )}
       </section>
     </>
@@ -582,7 +581,7 @@ function TrainingModeForm({ token, profile, invitedTrainer, onCancel, onSaved }:
   return (
     <form className="form-grid wellness-form" onSubmit={save}>
       {error && <div className="alert alert-error span-two" role="alert">{error}</div>}
-      {invitedTrainer && <p className="muted-copy span-two">Recibiste una invitación. Revisa el entrenador y guarda la modalidad para vincular tu cuenta.</p>}
+      {invitedTrainer && <p className="muted-copy span-two">Invitación pendiente. Tu modalidad actual es {profile.modalidad_entrenamiento === 'guiado' ? 'con entrenador' : 'por mi cuenta'}. Revisa el entrenador y pulsa Guardar modalidad para confirmar el cambio.</p>}
       <label>¿Cómo quieres entrenar?
         <select value={mode} disabled={busy} onChange={(event) => setMode(event.target.value as PerfilBienestar['modalidad_entrenamiento'])}>
           <option value="autonomo">Por mi cuenta, con opción de usar IA</option>
@@ -1004,7 +1003,7 @@ function ClientExercise({ item, routineId, token }: { item: EjercicioRutina; rou
 
       {showGuide && item.ejercicio && (
         <div className="guide-drawer">
-          <ExerciseGuideContent key={item.ejercicio.id} exercise={item.ejercicio} />
+          <ExerciseGuideContent key={item.ejercicio.id} exercise={item.ejercicio} showImage />
         </div>
       )}
 

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { apiRequest, useApiData, type Ejercicio, type PerfilBienestar, type Rutina } from './api'
+import { apiRequest, useApiData, type Ejercicio, type PerfilBienestar, type Rutina } from '../../services/api'
 import { catalogOptions, exerciseEquipment, normalizeExerciseText, usesEquipment } from './exerciseCatalog'
 import { ExerciseGuideContent } from './ExerciseGuide'
 import { illustratedGuide, techniqueVideo } from './exerciseMedia'
-import { CloseIcon, DumbbellIcon, PlusIcon } from './icons'
-import { EmptyState, ErrorState, LoadingState, PageHeading } from './ui'
+import { CloseIcon, PlusIcon } from '../../components/icons'
+import { EmptyState, ErrorState, LoadingState, PageHeading } from '../../components/ui'
 
 export function ExerciseLibrary({ token, userId, liveRevision }: {
   token: string
@@ -79,11 +79,8 @@ export function ExerciseLibrary({ token, userId, liveRevision }: {
         const favorite = favorites.includes(exercise.id)
         return <li key={exercise.id} className="exercise-library-card">
           <button className="exercise-library-open" type="button" onClick={() => setSelected(exercise)}>
-            <span className="exercise-library-thumbnail">
-              {visual ? <img src={visual.image} alt="" loading="lazy" decoding="async" /> : <DumbbellIcon size={32} />}
-            </span>
             <span className="exercise-library-card-copy">
-              <small>{visual ? 'Guía ilustrada' : techniqueVideo(exercise) ? 'Guía con vídeo' : 'Guía escrita'}</small>
+              <small>{visual ? 'Imagen en tu rutina' : techniqueVideo(exercise) ? 'Guía con vídeo' : 'Guía escrita'}</small>
               <strong>{exercise.nombre}</strong>
               <span>{[exercise.categoria, exercise.equipo].filter(Boolean).join(' · ')}</span>
             </span>

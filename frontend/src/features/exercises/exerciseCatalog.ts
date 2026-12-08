@@ -1,4 +1,4 @@
-import type { Ejercicio } from './api'
+import type { Ejercicio } from '../../services/api'
 
 export function normalizeExerciseText(value: string) {
   return value.toLocaleLowerCase('es').normalize('NFD').replace(/\p{Diacritic}/gu, '').trim()

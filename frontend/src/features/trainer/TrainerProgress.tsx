@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
-import { apiRequest, type Cliente, type EjercicioRutina, type MedicionCorporal, type PerfilBienestar, type ResultadoEntrenamiento, useApiData } from './api'
-import { RefreshIcon } from './icons'
-import { EmptyState, ErrorState, LoadingState, PageHeading, StatusPill } from './ui'
+import { apiRequest, type Cliente, type EjercicioRutina, type MedicionCorporal, type PerfilBienestar, type ResultadoEntrenamiento, useApiData } from '../../services/api'
+import { RefreshIcon } from '../../components/icons'
+import { EmptyState, ErrorState, LoadingState, PageHeading, StatusPill } from '../../components/ui'
 
 interface GraphQLReport {
   data?: {

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
-import type { SessionProfile } from './api'
-import { ClientWorkspace, type ClientSection } from './ClientWorkspace'
+import type { SessionProfile } from '../services/api'
+import { ClientWorkspace, type ClientSection } from '../features/client/ClientWorkspace'
 import {
   CardIcon,
   ChartIcon,
@@ -10,9 +10,9 @@ import {
   LogoutIcon,
   SparklesIcon,
   UsersIcon,
-} from './icons'
-import { TrainerWorkspace, type TrainerSection } from './TrainerWorkspace'
-import { ToastStack, type ToastMessage } from './ui'
+} from '../components/icons'
+import { TrainerWorkspace, type TrainerSection } from '../features/trainer/TrainerWorkspace'
+import { ToastStack, type ToastMessage } from '../components/ui'
 
 export interface LiveNotice {
   tipo: string

@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import type { Ejercicio } from './api'
-import { VideoIcon } from './icons'
+import type { Ejercicio } from '../../services/api'
+import { VideoIcon } from '../../components/icons'
 import { illustratedGuide, techniqueVideo } from './exerciseMedia'
 
 export function ExerciseGuide({ exercise }: { exercise: Ejercicio }) {
@@ -10,7 +10,7 @@ export function ExerciseGuide({ exercise }: { exercise: Ejercicio }) {
   </details>
 }
 
-export function ExerciseGuideContent({ exercise }: { exercise: Ejercicio }) {
+export function ExerciseGuideContent({ exercise, showImage = false }: { exercise: Ejercicio; showImage?: boolean }) {
   const [phase, setPhase] = useState<'compare' | 'start' | 'movement'>('compare')
   const [imageFailed, setImageFailed] = useState(false)
   const visual = illustratedGuide(exercise)
@@ -19,7 +19,7 @@ export function ExerciseGuideContent({ exercise }: { exercise: Ejercicio }) {
     : (exercise.guia || exercise.descripcion || '').split(/\n+|(?<=\.)\s+(?=[\p{Lu}])/u).map((step) => step.trim()).filter(Boolean)
 
   return <div className="movement-guide">
-    {visual && !imageFailed && <>
+    {showImage && visual && !imageFailed && <>
       <div className="movement-phases" aria-label="Posiciones del ejercicio">
         <button type="button" aria-pressed={phase === 'compare'} onClick={() => setPhase('compare')}>Comparar</button>
         <button type="button" aria-pressed={phase === 'start'} onClick={() => setPhase('start')}>Posición inicial</button>

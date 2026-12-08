@@ -1,46 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { apiRequest, useApiData, type Ejercicio, type EjercicioRutina, type ResultadoEntrenamiento, type Rutina, type SesionEntrenamiento } from './api'
-import { ExerciseGuide } from './ExerciseGuide'
-import { catalogOptions, exerciseEquipment, normalizeExerciseText, usesEquipment } from './exerciseCatalog'
-import { ConfirmDialog, EmptyState, ErrorState, LoadingState, PageHeading } from './ui'
+import { apiRequest, useApiData, type Ejercicio, type EjercicioRutina, type ResultadoEntrenamiento, type Rutina, type SesionEntrenamiento } from '../../services/api'
+import { ExerciseGuideContent } from '../exercises/ExerciseGuide'
+import { catalogOptions, exerciseEquipment, normalizeExerciseText, usesEquipment } from '../exercises/exerciseCatalog'
+import { ConfirmDialog, EmptyState, ErrorState, LoadingState, PageHeading } from '../../components/ui'
 
-interface SessionSet {
-  rutina_ejercicio_id: number
-  numero_serie: number
-  repeticiones: number
-  peso_kg: number
-  rpe: number
-  ejercicio_realizado_id?: number
-}
-
-interface WorkoutDraft {
-  key: string
-  routineId: number
-  day: number
-  startedAt: number
-  activeId: number
-  restUntil: number
-  sets: SessionSet[]
-  alternatives?: Record<number, Ejercicio>
-}
+import { readDraft, startWorkout, workoutKey, type WorkoutDraft, type SessionSet } from './workoutDraft'
 
 function workoutTimestamp() {
   return Date.now()
-}
-
-function newWorkoutKey() {
-  const bytes = crypto.getRandomValues(new Uint8Array(16))
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
-}
-
-function readDraft(storageKey: string): WorkoutDraft | null {
-  try {
-    const value = JSON.parse(sessionStorage.getItem(storageKey) ?? 'null') as WorkoutDraft | null
-    return value && typeof value.key === 'string' && Number.isInteger(value.routineId) &&
-      Number.isFinite(value.startedAt) && Array.isArray(value.sets) ? value : null
-  } catch {
-    return null
-  }
 }
 
 export function WorkoutToday({ token, userId, initialRoutineId, onRoutines, onProgress, onLibrary }: {
@@ -51,8 +18,8 @@ export function WorkoutToday({ token, userId, initialRoutineId, onRoutines, onPr
   onProgress: () => void
   onLibrary: () => void
 }) {
-  const storageKey = `gymcoach-active-workout:${userId}`
-  const [draft, setDraft] = useState(() => readDraft(storageKey))
+  const storageKey = workoutKey(userId)
+  const [draft, setDraft] = useState(() => readDraft(userId))
   const [routineId, setRoutineId] = useState(initialRoutineId ?? 0)
   const [day, setDay] = useState<number>()
   const [saved, setSaved] = useState<SesionEntrenamiento | null>(null)
@@ -92,14 +59,11 @@ export function WorkoutToday({ token, userId, initialRoutineId, onRoutines, onPr
 
   function start() {
     if (!selected || !dayExercises.length) return
-    const time = workoutTimestamp()
-    setNow(time)
+    const next = startWorkout(userId, selected.id, workoutDay, dayExercises[0].id)
+    setNow(next.startedAt)
     setError('')
     setSaved(null)
-    updateDraft({
-      key: newWorkoutKey(),
-      routineId: selected.id, day: workoutDay, startedAt: time, activeId: dayExercises[0].id, restUntil: 0, sets: [],
-    })
+    setDraft(next)
   }
 
   function recordSet(item: EjercicioRutina, details: Omit<SessionSet, 'rutina_ejercicio_id' | 'numero_serie'>) {
@@ -267,7 +231,7 @@ function WorkoutSetForm({ item, alternative, catalog, sets, previous, busy, onRe
     <h3>{alternative?.nombre ?? item.ejercicio?.nombre ?? 'Ejercicio del plan'}</h3>
     {alternative && <p className="muted-copy">Alternativa para esta sesión · En el plan: {item.ejercicio?.nombre}</p>}
     <p className="muted-copy">Plan · {item.series} series × {item.repeticiones} repeticiones · {item.descanso_seg} s de descanso</p>
-    {exercise && <ExerciseGuide exercise={exercise} />}
+    {exercise && <ExerciseGuideContent key={exercise.id} exercise={exercise} showImage />}
     {previous && <div className="workout-rest-status">
       <span>Último registro · {previous.peso_kg} kg · {previous.repeticiones} reps · RPE {previous.rpe}</span>
       <button type="button" className="button button-quiet button-small" disabled={busy} onClick={() => {

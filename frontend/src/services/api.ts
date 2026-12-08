@@ -246,7 +246,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     if (response.status === 404) {
       throw new Error(`La API activa no tiene la ruta ${endpoint} (HTTP 404). Reinicia o reconstruye el backend correcto y verifica VITE_API_URL.`)
     }
-    throw new Error(`La API no respondiÃ³ JSON en ${endpoint} (HTTP ${response.status}). Verifica VITE_API_URL y que el backend estÃ© activo.`)
+    throw new Error(`La API no respondió JSON en ${endpoint} (HTTP ${response.status}). Verifica VITE_API_URL y que el backend esté activo.`)
   }
   if (text) {
     try {

@@ -814,7 +814,7 @@ tr:last-child td { border-bottom: 0; }
   color: var(--green);
 }
 .exercise-library-thumbnail img { display: block; width: 100%; height: 100%; object-fit: contain; }
-.exercise-library-card-copy { display: grid; align-content: start; gap: 4px; padding: 12px 14px 14px; }
+.exercise-library-card-copy { display: grid; align-content: start; gap: 4px; padding: 14px 58px 14px 14px; }
 .exercise-library-card-copy small { color: var(--green); font-weight: 700; }
 .exercise-library-card-copy strong { font-size: 1.1rem; overflow-wrap: anywhere; }
 .exercise-library-card-copy > span { color: var(--muted); font-size: .86rem; }
@@ -909,7 +909,7 @@ tr:last-child td { border-bottom: 0; }
   .exercise-library-filters input { grid-column: 1 / -1; }
   .exercise-library-filters select { min-width: 0; }
   .exercise-library-thumbnail { aspect-ratio: 1.9; }
-  .exercise-library-card-copy { padding: 9px 10px 12px; }
+  .exercise-library-card-copy { padding: 10px 48px 12px 10px; }
   .exercise-favorite { inset: 4px 4px auto auto; }
   .exercise-dialog > header, .exercise-dialog-content { padding-inline: 12px; }
 }

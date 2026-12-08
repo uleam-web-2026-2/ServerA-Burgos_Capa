@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AuthPanel } from './AuthPanel'
-import { API_URL, apiRequest, decodeProfile, visitorId, visitorSource } from './api'
-import type { SessionProfile } from './api'
-import { type ToastMessage } from './ui'
+import { AuthPanel } from '../features/auth/AuthPanel'
+import { API_URL, apiRequest, decodeProfile, visitorId, visitorSource } from '../services/api'
+import type { SessionProfile } from '../services/api'
+import { type ToastMessage } from '../components/ui'
 import { Workspace, type LiveNotice } from './Workspace'
-import './App.css'
+import '../styles/App.css'
 
 type AuthMode = 'home' | 'login' | 'register'
 interface Session { token: string; profile: SessionProfile }
